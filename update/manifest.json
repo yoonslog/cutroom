@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "글자 띠 기울기 조절"
+    "notes": "흐림(블러) 효과 수정"
   }
 }

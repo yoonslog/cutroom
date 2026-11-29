@@ -469,7 +469,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.6.3';
+const VELO_VERSION='1.6.4';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1102,7 +1102,7 @@ function drawBody(c,u,alpha,o){
     const kk=Math.max(bw0/sw0,bh0/sh0);bgx.save();bgx.filter=`blur(${(c.bgb/100*5).toFixed(1)}px)`;
     try{bgx.drawImage(s0,0,0,sw0*q1,sh0*q1,(bw0-sw0*kk)/2,(bh0-sh0*kk)/2,sw0*kk,sh0*kk);}catch(e){}bgx.restore();
     g.save();g.filter='none';g.imageSmoothingEnabled=true;g.drawImage(bgc,-W*.02,-H*.02,W*1.04,H*1.04);g.fillStyle='#0000004d';g.fillRect(0,0,W,H);g.restore();}}
-  try{g.filter=isGfx(c)?(o.blur?`blur(${o.blur.toFixed(1)}px)`:'none'):filterStr(c,o.blur);}catch(e){}
+  try{g.filter=isGfx(c)?((o.blur||c.fx.blur)?`blur(${((o.blur||0)+(c.fx.blur||0)*H/720).toFixed(1)}px)`:'none'):filterStr(c,o.blur);}catch(e){}
   const sc=val(c,'scale',u)/100*(o.zm||1),cx=W*val(c,'x',u)/100,cy=H*val(c,'y',u)/100;
   g.translate(cx,cy);g.rotate(val(c,'rot',u)*Math.PI/180+(o.rot||0));g.scale(sc*(c.fx.flip?-1:1),sc);
   let bw=W,bh=H,ts=1,ax=0,ay=0;
@@ -1969,6 +1969,7 @@ function panelFx(el){
     if(c.kind!=='text')s.append(anchorGrid(id));
     s.append(kfRow(id,'x','위치 X',-50,150,.5,pct),kfRow(id,'y','위치 Y',-50,150,.5,pct),kfRow(id,'scale','비율',5,400,1,pct),kfRow(id,'rot','회전',-180,180,1,v=>Math.round(v)+'°'));
     if(c.kind==='video'||c.kind==='image')s.append(choice('프레임 맞춤',[['contain','전체 보이기'],['cover','꽉 채우기'],['none','원본 크기']],()=>C().fit,v=>C().fit=v));
+    s.append(slider('흐림 (가우시안 블러)',0,100,1,()=>C().fx.blur||0,v=>C().fx.blur=v,v=>v?v+'':'끔'));
     if(c.kind==='video'||c.kind==='image')s.append(slider('흐린 배경 (빈 곳 채우기)',0,100,1,()=>C().bgb||0,v=>C().bgb=v,v=>v?v+'%':'끔'));
     el.append(s);
     if(c.kind!=='video'&&c.kind!=='adj')trackSection(el,c);
@@ -2368,10 +2369,10 @@ function panelEffects(el){
     if(k==='dissolve'||k==='dip'||k==='white'){const b=h('button','mini','끝에');b.onclick=()=>applyTransition(k,'out');d.append(b);}sec1.append(d);}
   el.append(sec1);
   const sec2=section('비디오 효과');
-  const FX=[['가우시안 블러',c=>c.fx.blur=c.fx.blur||6],['흑백',c=>c.fx.gray=true],['좌우 뒤집기',c=>c.fx.flip=!c.fx.flip],
+  const FX=[['가우시안 블러',c=>c.fx.blur=c.fx.blur||25],['흑백',c=>c.fx.gray=true],['좌우 뒤집기',c=>c.fx.flip=!c.fx.flip],
     ['자르기(위아래 레터박스)',c=>{c.fx.ct=c.fx.cb=12;}],['비네팅',c=>c.lum.vig=c.lum.vig||55],['효과 모두 지우기',c=>{c.fx=baseV().fx;c.lum=baseV().lum;}]];
   for(const[n,fn]of FX){const d=h('div','fxItem');d.append(h('span',null,n));const a=h('button','mini','적용');
-    a.onclick=()=>{const cs=selected().filter(c=>isVis(c)&&c.kind!=='text');if(!cs.length){toast('효과를 넣을 영상·사진 클립을 먼저 선택하세요.');return;}pushHistory();cs.forEach(fn);topTab=n==='비네팅'?'lum':'fx';refresh(true);};
+    a.onclick=()=>{const cs=selected().filter(c=>isVis(c)&&c.kind!=='adj'&&(n==='가우시안 블러'||c.kind!=='text'));if(!cs.length){toast('효과를 넣을 클립을 먼저 선택하세요.');return;}pushHistory();cs.forEach(fn);topTab=n==='비네팅'?'lum':'fx';refresh(true);};
     d.append(a);sec2.append(d);}
   el.append(sec2);
   const sec3=section('오디오');
@@ -3845,6 +3846,10 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.6.4','2026-11-29','흐림(블러) 효과 수정',[
+    '흐림 효과 세기를 조절하는 "흐림 (가우시안 블러)" 슬라이더 추가 (이전에는 고정된 약한 값 하나뿐이라 효과가 안 보이던 문제)',
+    '자막·모양·스티커에도 흐림 효과 적용 가능, 효과 목록의 가우시안 블러 기본 세기를 25로 강화'
+  ]],
   ['1.6.3','2026-11-29','글자 띠 기울기 조절',[
     '글자 아랫부분 색 띠에 "띠 기울기" 슬라이더 추가 (-45°~45°, 띠 윗선이 비스듬하게)'
   ]],
