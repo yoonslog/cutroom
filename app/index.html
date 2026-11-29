@@ -469,7 +469,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.6.4';
+const VELO_VERSION='1.6.5';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1090,12 +1090,31 @@ function outer(g,o){
   if(o.clipR!=null){g.beginPath();g.arc(W/2,H/2,Math.max(0,o.clipR),0,7);g.clip();}
   g.translate(o.dx||0,o.dy||0);
 }
+/* ---- 마스크: 영상·사진을 원·사각형·글자 모양으로 오려 보이기 ---- */
+const MASK_DEF={type:'none',mx:0,my:0,mw:60,mh:60,round:30,feather:0,inv:false,text:'TEXT',size:60,font:'Black Han Sans',bold:true};
+let mcv=null,mctx=null;
+function applyMask(g,c,bw,bh){
+  const m=Object.assign({},MASK_DEF,c.mask);if(!(bw>0&&bh>0))return;
+  if(!mcv){mcv=document.createElement('canvas');mctx=mcv.getContext('2d');}
+  if(mcv.width!==oc.width||mcv.height!==oc.height){mcv.width=oc.width;mcv.height=oc.height;}
+  const T=g.getTransform();mctx.setTransform(1,0,0,1,0,0);mctx.clearRect(0,0,mcv.width,mcv.height);mctx.setTransform(T);
+  mctx.filter=m.feather>0?`blur(${(m.feather*.6*Q).toFixed(1)}px)`:'none';mctx.fillStyle='#000';
+  const cx=m.mx/100*bw,cy=m.my/100*bh;mctx.beginPath();
+  if(m.type==='circle'){const r=Math.min(bw,bh)*m.mw/200;mctx.arc(cx,cy,Math.max(0,r),0,7);mctx.fill();}
+  else if(m.type==='ellipse'){mctx.ellipse(cx,cy,Math.max(.1,bw*m.mw/200),Math.max(.1,bh*m.mh/200),0,0,7);mctx.fill();}
+  else if(m.type==='rect'||m.type==='round'){const w=bw*m.mw/100,hh=bh*m.mh/100,r=m.type==='round'?Math.min(w,hh)/2*m.round/100:0;
+    if(mctx.roundRect)mctx.roundRect(cx-w/2,cy-hh/2,w,hh,r);else mctx.rect(cx-w/2,cy-hh/2,w,hh);mctx.fill();}
+  else if(m.type==='text'){const px=bh*m.size/100;needFont(m.font,m.bold,false,m.text);mctx.font=`${m.bold?800:500} ${px}px "${m.font}","Noto Sans KR",sans-serif`;
+    mctx.textAlign='center';mctx.textBaseline='middle';const ls=String(m.text||'').split('\n');
+    ls.forEach((l,i)=>mctx.fillText(l,cx,cy+(i-(ls.length-1)/2)*px*1.15));}
+  g.save();g.setTransform(1,0,0,1,0,0);g.filter='none';g.globalAlpha=1;g.globalCompositeOperation=m.inv?'destination-out':'destination-in';g.drawImage(mcv,0,0);g.restore();
+}
 let bgc=null,bgx=null;
 function drawBody(c,u,alpha,o){
-  o=o||{};const L=c.lum,ov=!isGfx(c)&&(L.temp||L.tint||L.vig),g=ov?octx:ctx;
-  if(ov){octx.setTransform(Q,0,0,Q,0,0);octx.globalCompositeOperation='source-over';octx.globalAlpha=1;octx.filter='none';octx.clearRect(0,0,W,H);}
+  o=o||{};const L=c.lum,ov=!isGfx(c)&&(L.temp||L.tint||L.vig),mk=!isGfx(c)&&c.mask&&c.mask.type&&c.mask.type!=='none',off=ov||mk,g=off?octx:ctx;
+  if(off){octx.setTransform(Q,0,0,Q,0,0);octx.globalCompositeOperation='source-over';octx.globalAlpha=1;octx.filter='none';octx.clearRect(0,0,W,H);}
   g.save();
-  if(!ov){outer(g,o);g.globalAlpha=alpha;}
+  if(!off){outer(g,o);g.globalAlpha=alpha;}
   if(c.bgb>0&&(c.kind==='video'||c.kind==='image')){const f0=frameOf(c);if(f0){
     const[s0,sw0,sh0,q00]=f0,q1=q00||1;if(!bgc){bgc=document.createElement('canvas');bgx=bgc.getContext('2d');}
     const bw0=192,bh0=Math.max(2,Math.round(192*H/W));if(bgc.width!==bw0||bgc.height!==bh0){bgc.width=bw0;bgc.height=bh0;}
@@ -1120,8 +1139,9 @@ function drawBody(c,u,alpha,o){
       g.font=`600 ${Math.round(H*.045)}px "IBM Plex Sans KR",sans-serif`;g.textAlign='center';g.textBaseline='middle';
       g.fillText('미디어 오프라인 · '+S[c.src].name,0,0);}
   }
+  if(mk)applyMask(g,c,bw,bh);
   g.restore();
-  if(ov){octx.globalCompositeOperation='source-atop';overlays(octx,L,1);octx.globalCompositeOperation='source-over';
+  if(off){if(ov){octx.globalCompositeOperation='source-atop';overlays(octx,L,1);}octx.globalCompositeOperation='source-over';
     ctx.save();outer(ctx,o);ctx.globalAlpha=alpha;ctx.drawImage(oc,0,0,W,H);ctx.restore();}
   if(!o.noBox){const s2=sc*ts;boxes.set(c.id,{x:cx+(ax-bw/2)*s2,y:cy+(ay-bh/2)*s2,w:bw*s2,h:bh*s2});}
 }
@@ -1969,6 +1989,19 @@ function panelFx(el){
     if(c.kind!=='text')s.append(anchorGrid(id));
     s.append(kfRow(id,'x','위치 X',-50,150,.5,pct),kfRow(id,'y','위치 Y',-50,150,.5,pct),kfRow(id,'scale','비율',5,400,1,pct),kfRow(id,'rot','회전',-180,180,1,v=>Math.round(v)+'°'));
     if(c.kind==='video'||c.kind==='image')s.append(choice('프레임 맞춤',[['contain','전체 보이기'],['cover','꽉 채우기'],['none','원본 크기']],()=>C().fit,v=>C().fit=v));
+    if(c.kind==='video'||c.kind==='image'){const M=()=>{const x=C();x.mask=Object.assign({},MASK_DEF,x.mask);return x.mask;},ms=section('마스크 (오려내기)');
+      ms.append(choice('모양',[['none','없음'],['circle','원'],['ellipse','타원'],['rect','사각형'],['round','둥근 사각형'],['text','글자']],()=>(C().mask&&C().mask.type)||'none',v=>{M().type=v;}));
+      const mt=(C().mask&&C().mask.type)||'none';
+      if(mt!=='none'){
+        if(mt==='text'){const ti=h('textarea');ti.rows=2;ti.value=M().text;ti.oninput=()=>{M().text=ti.value;draw();};ti.onchange=()=>pushHistory();ms.append(row('글자',ti),
+          slider('글자 크기',5,300,1,()=>M().size,v=>M().size=v,v=>v+'%'));}
+        else if(mt==='circle')ms.append(slider('크기',5,200,1,()=>M().mw,v=>M().mw=v,v=>v+'%'));
+        else ms.append(slider('가로 크기',5,200,1,()=>M().mw,v=>M().mw=v,v=>v+'%'),slider('세로 크기',5,200,1,()=>M().mh,v=>M().mh=v,v=>v+'%'));
+        if(mt==='round')ms.append(slider('모서리 둥글기',0,100,1,()=>M().round,v=>M().round=v,v=>v+'%'));
+        ms.append(slider('위치 X',-100,100,1,()=>M().mx,v=>M().mx=v,v=>v+'%'),slider('위치 Y',-100,100,1,()=>M().my,v=>M().my=v,v=>v+'%'),
+          slider('가장자리 부드럽게',0,100,1,()=>M().feather,v=>M().feather=v,v=>v?v+'':'끔'),check('반전 (안쪽을 지우기)',()=>M().inv,v=>M().inv=v));
+        ms.append(h('p','hint','영상·사진을 선택한 모양으로 오려 냅니다. 글자를 고르면 글자 모양 안에만 영상이 보입니다. (자막 클립에는 적용되지 않습니다)'));}
+      s.append(ms);}
     s.append(slider('흐림 (가우시안 블러)',0,100,1,()=>C().fx.blur||0,v=>C().fx.blur=v,v=>v?v+'':'끔'));
     if(c.kind==='video'||c.kind==='image')s.append(slider('흐린 배경 (빈 곳 채우기)',0,100,1,()=>C().bgb||0,v=>C().bgb=v,v=>v?v+'%':'끔'));
     el.append(s);
@@ -3846,6 +3879,10 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.6.5','2026-11-29','마스크 (원·사각형·글자 모양으로 오려내기)',[
+    '영상·사진 효과 컨트롤에 "마스크" 추가: 원, 타원, 사각형, 둥근 사각형, 글자 모양으로 오려 냄 (글자를 고르면 글자 안에만 영상이 보임)',
+    '마스크 크기·위치·모서리 둥글기·가장자리 부드럽게·반전 조절 (자막 클립에는 적용되지 않음)'
+  ]],
   ['1.6.4','2026-11-29','흐림(블러) 효과 수정',[
     '흐림 효과 세기를 조절하는 "흐림 (가우시안 블러)" 슬라이더 추가 (이전에는 고정된 약한 값 하나뿐이라 효과가 안 보이던 문제)',
     '자막·모양·스티커에도 흐림 효과 적용 가능, 효과 목록의 가우시안 블러 기본 세기를 25로 강화'
