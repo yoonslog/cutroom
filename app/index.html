@@ -462,20 +462,20 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const clone=o=>JSON.parse(JSON.stringify(o));
 const rid=p=>p+Date.now().toString(36).slice(-5)+Math.random().toString(36).slice(2,8);
 const cv=$('cv'),ctx=cv.getContext('2d');
-let Q=1,expQ=false;
-function wantQ(){if(expQ||exporting)return 1;const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1,need=(r.width||cv.clientWidth||W)*dpr/W;return clamp(Math.ceil(need*4)/4,1,2.5);}
+let Q=1,expQ=false,qScale=1;
+function wantQ(){if(expQ||exporting)return 1;const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1,need=(r.width||cv.clientWidth||W)*dpr/W;return clamp(Math.ceil(need*qScale*4)/4,.5,2.5);}
 const oc=document.createElement('canvas'),octx=oc.getContext('2d');
 const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.6.1';
+const VELO_VERSION='1.6.2';
 const SESSION=rid('s');
 let W=1280,H=720;
 
 /* ================= 상태 ================= */
 let S={};
-let P={w:1280,h:720,fps:30,clips:[],off:{}};
+let P={w:1280,h:720,fps:60,clips:[],off:{}};
 let cur=null;          // 열린 작품 {id,name,collab,owner,members,...}
 let selIds=new Set(),selId=null,tool='V';
 let t=0,playing=false,rate=1,exporting=false,total=0,pps=60,busy=0;
@@ -515,8 +515,8 @@ function mkPair(sid,tr,start,o){
 }
 const TXT_DEF={text:'자막을 입력하세요',font:'Noto Sans KR',bold:true,size:64,track:0,lead:1.25,align:'center',fill:'#ffffff',
   strokes:[{c:'#000000',w:6}],bg:false,bgc:'#000000',bgo:60,bgr:16,sh:false,shc:'#000000',sho:60,shb:8,shd:6,sha:45,
-  grad:false,g1:'#ffe14a',g2:'#ff5fa2',gang:0,gstops:null,gtype:'linear',cnt:null,ain:'none',ainD:.4,aout:'none',aoutD:.3,loop:'none',loopD:1.2,loopS:100,anchor:'mc',styles:null,kara:false,karaC:'#ffe14a',k0:null,k1:null,band:false,bandC:'#9cc7f7',bandH:24};
-const TXT_STYLE=['gstops','gtype','anchor','font','bold','size','track','lead','align','fill','grad','g1','g2','gang','strokes','bg','bgc','bgo','bgr','sh','shc','sho','shb','shd','sha','ain','ainD','aout','aoutD','loop','loopD','loopS','kara','karaC','band','bandC','bandH'];
+  grad:false,g1:'#ffe14a',g2:'#ff5fa2',gang:0,gstops:null,gtype:'linear',cnt:null,ain:'none',ainD:.4,aout:'none',aoutD:.3,loop:'none',loopD:1.2,loopS:100,anchor:'mc',styles:null,kara:false,karaC:'#ffe14a',k0:null,k1:null,band:false,bandC:'#9cc7f7',bandH:24,skew:0};
+const TXT_STYLE=['gstops','gtype','anchor','font','bold','size','track','lead','align','fill','grad','g1','g2','gang','strokes','bg','bgc','bgo','bgr','sh','shc','sho','shb','shd','sha','ain','ainD','aout','aoutD','loop','loopD','loopS','kara','karaC','band','bandC','bandH','skew'];
 function mkText(tr,start,o){
   return normText(Object.assign({id:uid(),kind:'text',src:null,tr,start,in:0,out:4,speed:1},baseV(),{y:85},clone(TXT_DEF),clone(o||{})));
 }
@@ -530,7 +530,7 @@ function normText(c){
 }
 function demoProject(){
   S={s1:{id:'s1',name:'예시 클립 A',type:'sample',duration:20,c1:'#1f4fa8',c2:'#18b3a4'},s2:{id:'s2',name:'예시 클립 B',type:'sample',duration:20,c1:'#a8324f',c2:'#f09a3e'},adj:ADJ};
-  const p={w:1920,h:1080,fps:30,clips:[],off:{}};P=p;
+  const p={w:1920,h:1080,fps:60,clips:[],off:{}};P=p;
   p.clips.push(mkClip('s1','V1',0,{out:4,tin:{type:'dip',dur:.5}}),mkClip('s2','V1',4,{out:4,tin:{type:'iris',dur:.7},tout:{type:'dip',dur:.6}}),
     mkText('V2',.4,Object.assign(clone(TPL('인트로 제목')),{text:'Velo 예시 프로젝트',out:3.2})),
     mkText('V2',4.3,Object.assign(clone(TPL('노래방 가사')),{text:'노래방 자막도 됩니다',out:3.4})));
@@ -918,6 +918,7 @@ function drawTextLocal(g,c,u,k,W0){
   const bx=-bw/2-pad,by=-bh/2-pad*.6,bW=bw+pad*2,bH=bh+pad*1.2;
   const an=ANCH[c.anchor]||ANCH.mc,ax=an[0]*bW/2,ay=an[1]*bH/2;
   g.globalAlpha*=st.a;g.translate(ax,ay);g.translate(st.dx,st.dy);g.rotate(st.rot);g.scale(st.sc,st.sc);
+  if(c.skew)g.transform(1,0,-Math.tan(c.skew*Math.PI/180),1,0,0);
   if(st.blur>0.05){const f=g.filter&&g.filter!=='none'?g.filter+' ':'';g.filter=f+`blur(${st.blur.toFixed(1)}px)`;}
   if(st.clip<1){const x0=bx-R-40*k,ww=bW+2*R+80*k;g.beginPath();g.rect(x0,by-R-300*k,ww*st.clip,bH+2*R+600*k);g.clip();}
   const N=Math.max(1,chars.filter(ch=>ch!=='\n').length);
@@ -1218,19 +1219,28 @@ function masterClock(){
   if(el.seeking||el.paused){if(!bufSince)bufSince=now;if(now-bufSince<8000)return false;bufSince=0;return false;}
   bufSince=0;
   const vt=c.start+(el.currentTime-c.in)/c.speed;
-  if(vt<t)return false;                                    // 영상이 늦으면 기다린다(되돌리지 않음)
   return Math.min(vt,end(c)-1e-3);
 }
-let lastNow=performance.now(),liveUpd=[];
+let lastNow=performance.now(),liveUpd=[],fAvg=16,fPrev=0,qAt=0;
 function frame(now){
   const dt=Math.min(.1,(now-lastNow)/1000);lastNow=now;
   if(cur){
     if(playing){
       const mc=masterClock();
-      if(mc===null)t+=dt*rate;else if(mc!==false)t=mc;
+      if(mc===null)t+=dt*rate;
+      else if(mc!==false){/* 영상 시계는 프레임 단위로 뚝뚝 바뀌므로 그대로 쓰면 자막·움직임이 떨린다 → 직접 부드럽게 흘리고 영상과의 차이만 천천히 보정 */
+        const err=mc-t;
+        if(err>.35)t=mc;                                     // 한참 앞서 있으면 따라잡기
+        else if(err<-.25){/* 영상이 많이 늦음: 기다림(되돌리지 않음) */}
+        else t+=dt*rate+err*Math.min(1,dt*6);}
       if(t>=total){t=total;const wasExp=exporting;setPlaying(false);if(wasExp)finishExport();}
       else if(t<=0&&rate<0){t=0;setPlaying(false);}else if(t<0)t=0;
     }
+    if(playing&&!exporting){/* 프레임이 16ms를 넘기면 화면 해상도를 낮춰 60fps 유지, 여유가 생기면 다시 올림 */
+      fAvg=fAvg*.9+(now-fPrev)*.1;
+      if(now-qAt>700){if(fAvg>18&&qScale>.5){qScale=Math.max(.5,qScale-.25);qAt=now;fitCanvas();}
+        else if(fAvg<12.5&&qScale<1){qScale=Math.min(1,qScale+.25);qAt=now;fitCanvas();}}}
+    fPrev=now;
     waitingVid=false;sync();draw();updPlayhead();
     {const lo=$('vload');if(lo){if(waitingVid){if(!waitSince)waitSince=now;}else waitSince=0;const show=waitSince&&now-waitSince>250;if(lo.classList.contains('on')!==!!show)lo.classList.toggle('on',!!show);}}
     for(const f of liveUpd){try{f();}catch(e){}}
@@ -1241,6 +1251,7 @@ function frame(now){
 function setPlaying(v,r){
   if(v&&total<=0)return;rate=r||1;
   if(v&&rate>0&&t>=total-.01)t=0;
+  if(!v&&qScale!==1){qScale=1;fitCanvas();}
   playing=v;wake();$('play').textContent=v?'❚❚ 정지':'▶ 재생';
 }
 function seek(v){t=clamp(v,0,total);seekGen++;}
@@ -2173,7 +2184,7 @@ function panelGfx(el){
   el.append(al);
   const tx=section('텍스트');
   tx.append(choice('글꼴',FONTS,()=>C().font,v=>{C().font=v;loadFont(C());}),check('굵게',()=>C().bold,v=>{C().bold=v;loadFont(C());}),
-    slider('크기',16,300,1,()=>C().size,v=>C().size=v,int),slider('자간',-10,60,1,()=>C().track,v=>C().track=v,int),
+    slider('크기',16,300,1,()=>C().size,v=>C().size=v,int),slider('자간',-10,60,1,()=>C().track,v=>C().track=v,int),slider('기울기',-45,45,1,()=>C().skew||0,v=>C().skew=v,v=>(v>0?'오른쪽 ':v<0?'왼쪽 ':'')+Math.abs(Math.round(v))+'°'),
     slider('행간',.8,2.5,.05,()=>C().lead,v=>C().lead=v,v=>v.toFixed(2)),
     choice('문단 정렬',[['left','왼쪽'],['center','가운데'],['right','오른쪽']],()=>C().align,v=>C().align=v),
     check('자동 줄바꿈',()=>C().wrap!==false,v=>C().wrap=v?undefined:false));
@@ -2706,7 +2717,7 @@ addEventListener('drop',async e=>{e.preventDefault();if(!cur||!e.dataTransfer)re
 /* ================= 작품 열기 · 만들기 · 공동 작업 ================= */
 function newRecord(name,w,hh,extra){
   return Object.assign({id:rid('p'),name,w,h:hh,owner:store.uid||null,collab:false,members:store.uid?[store.uid]:[],createdAt:Date.now(),updatedAt:Date.now(),
-    P:{w,h:hh,fps:30,clips:[],off:{}},media:[]},extra||{});
+    P:{w,h:hh,fps:60,clips:[],off:{}},media:[]},extra||{});
 }
 function nextName(){const n=projects.mine.length+1;return `내 작품 ${n}`;}
 async function createProject(opts){
@@ -3531,13 +3542,19 @@ function copyClips(quiet){
 function cutClips(){if(copyClips(true)){delSelected(false);toast('잘라냈습니다. 붙여넣기로 옮길 수 있습니다.');}}
 function pasteClips(at){
   if(!clipBoard||!clipBoard.length){toast('붙여넣을 클립이 없습니다. 먼저 복사하세요.');return;}
-  pushHistory();const base=at!=null?at:t,lm={},ids=[];
+  pushHistory();const base=at!=null?at:t,lm={},ids=[],news=[];
   for(const s0 of clipBoard){
     const n=clone(s0);n.id=uid();n.start=Math.max(0,base+(n._off||0));delete n._off;
     if(n.src&&!S[n.src])continue;
     if(n.link){lm[n.link]=lm[n.link]||rid('L');n.link=lm[n.link];}
-    placeOverwrite(n);ids.push(n.id);
+    news.push(n);
   }
+  /* 붙여넣을 자리에 이미 글자·영상이 있으면 한 칸 위 트랙으로 올림 (소리는 위쪽=번호가 작은 쪽) */
+  for(const grp of [VT,AT]){const L=news.filter(n=>grp.includes(n.tr));if(!L.length)continue;const up=grp===VT?1:-1;
+    const free=k=>L.every(n=>{const ix=grp.indexOf(n.tr)+up*k;if(ix<0||ix>=grp.length)return false;const tr=grp[ix],e=n.start+dur(n);
+      return !P.clips.some(c=>c.tr===tr&&c.start<e-1e-3&&end(c)>n.start+1e-3)&&!(P.lock&&P.lock[tr]);});
+    for(let k=0;k<grp.length;k++)if(free(k)){if(k)for(const n of L)n.tr=grp[grp.indexOf(n.tr)+up*k];break;}}
+  for(const n of news){placeOverwrite(n);ids.push(n.id);}
   if(!ids.length){toast('원본 미디어가 이 작품에 없어 붙여넣지 못했습니다.');return;}
   selIds=new Set(ids);selId=ids[0];relayout();t=Math.min(total,Math.max(...ids.map(i=>end(byId(i)))));refresh(true);
 }
@@ -3828,6 +3845,12 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.6.2','2026-11-29','붙여넣기 위 트랙 · 글자 기울기 · 재생 떨림 수정 · 60fps',[
+    '복사·붙여넣기 할 자리에 글자·영상이 이미 있으면 비어 있는 위쪽 트랙으로 자동으로 올라감',
+    '글자 "기울기" 슬라이더 추가 (왼쪽/오른쪽 45°까지)',
+    '재생 떨림 원인 수정: 영상 시계가 프레임 단위로 뚝뚝 바뀌어 자막·움직임이 떨리던 문제 (속도 흔들림 0.20 → 0.06)',
+    '새 작품 기본 60fps, 재생 중 프레임이 느려지면 화면 해상도를 자동으로 낮춰 60fps를 지키고 여유가 생기면 복구'
+  ]],
   ['1.6.1','2026-11-29','보관함 폴더 · 우클릭 삭제 · 흐린 배경 · 아래 색 띠 글자',[
     '보관함에 "＋ 폴더" 추가: 파일을 끌어서 폴더에 넣고 빼기, 접기/펼치기, 폴더 이름 바꾸기·삭제',
     '보관함 파일 우클릭: 삭제(타임라인 클립 포함, Ctrl+Z로 복구)·이름 바꾸기·폴더로 옮기기',

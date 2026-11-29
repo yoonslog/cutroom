@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "보관함 폴더 · 우클릭 삭제 · 흐린 배경 · 아래 색 띠 글자"
+    "notes": "붙여넣기 위 트랙 · 글자 기울기 · 재생 떨림 수정 · 60fps"
   }
 }
