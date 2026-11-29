@@ -273,6 +273,7 @@ body.picking #cv{cursor:crosshair}
 .rcur span{font-size:11.5px;font-weight:600;color:#fff;padding:1px 6px;border-radius:6px;margin-top:12px;white-space:nowrap}
 #ph{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #4c9bff;pointer-events:none;z-index:5}
 #ph::after{content:"";position:absolute;left:-9px;top:4px;width:16px;height:26px;border-radius:4px;background:#4c9bff;box-shadow:0 1px 3px #0008}
+#ph .phh{position:absolute;left:-9px;top:4px;width:16px;height:26px;cursor:ew-resize;pointer-events:auto}
 #ph::before{display:none;content:"";position:absolute;left:-7px;top:0;border:6px solid transparent;border-top:8px solid var(--accent)}
 
 #modal{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:90;padding:16px}
@@ -463,7 +464,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.5.7';
+const VELO_VERSION='1.5.8';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1342,7 +1343,7 @@ function renderTimeline(){
     el.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(!selIds.has(c.id)){selectOnly(c.id);afterSelect();}ctxMenu(e,clipMenu(byId(c.id),timeAt(e)));};
     tr.append(el);
   }
-  const ph=h('div');ph.id='ph';inner.append(ph);updPlayhead();
+  const ph=h('div');ph.id='ph';inner.append(ph);{const hd=h('div','phh');hd.title='끌어서 이동 · 클립 시작/끝에서 잠시 멈춤 (Alt: 자유 이동)';hd.onpointerdown=e=>{e.preventDefault();e.stopPropagation();scrub(e);};ph.append(hd);}updPlayhead();
   if(!stripBusy)queueStrips();
   if(tlGuide!=null&&busy){const gl=h('div','tlguide');gl.style.left=(tlGuide*pps)+'px';inner.append(gl);}tlGuide=null;
 }
@@ -1418,9 +1419,16 @@ function tlMarquee(e){
     afterSelect();if(selIds.size)toast(`클립 ${selIds.size}개를 선택했습니다.`);};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);
 }
+function editPts(){const pts=[0,total];for(const c of P.clips){pts.push(c.start,end(c));}for(const m of (P.marks||[]))pts.push(m.t);return pts;}
 function scrub(e){
-  setPlaying(false);busy++;const at=ev=>seek((ev.clientX-$('tlInner').getBoundingClientRect().left)/pps);at(e);
-  const mv=ev=>at(ev),up=()=>{busy--;removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
+  // 재생 헤드를 끌 때 클립의 시작·끝에서 잠시 달라붙는다(Alt를 누르거나 스냅을 끄면 자유롭게).
+  setPlaying(false);busy++;const inner=$('tlInner');let gl=null;
+  const at=ev=>{let v=Math.max(0,(ev.clientX-inner.getBoundingClientRect().left)/pps),g=null;
+    if(snapOn&&!ev.altKey){let bd=10/pps;for(const q of editPts()){const d=Math.abs(q-v);if(d<bd){bd=d;g=q;}}if(g!=null)v=g;}
+    seek(v);
+    if(g!=null){if(!gl){gl=h('div','tlguide');inner.append(gl);}gl.style.left=(g*pps)+'px';}else if(gl){gl.remove();gl=null;}};
+  at(e);
+  const mv=ev=>at(ev),up=()=>{busy--;if(gl)gl.remove();removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);
 }
 function refresh(panels){relayout();renderTimeline();if(panels)renderPanels();updBtns();}
@@ -2986,7 +2994,7 @@ const AUTH={
     if(fb.on){const cred=firebase.auth.EmailAuthProvider.credential(fb.user.email,oldPw);await fb.user.reauthenticateWithCredential(cred);await fb.user.updatePassword(newPw);return;}
     const me=lsGet('cutroom.profile',{}),a=accts(),x=a[me.id];if(!x||await pwHash(oldPw,x.salt)!==x.hash)throw {code:'auth/wrong-password'};
     x.salt=rid('s');x.hash=await pwHash(newPw,x.salt);lsSet('velo.accounts',a);},
-  async logout(){if(fb.on&&fb.user){await fb.auth.signOut();fb.user=null;fb.profile=null;store.mode='local';store.uid=null;listen();}try{localStorage.removeItem('cutroom.profile');}catch(e){}}
+  async logout(){setTimeout(mirrorSave,50);if(fb.on&&fb.user){await fb.auth.signOut();fb.user=null;fb.profile=null;store.mode='local';store.uid=null;listen();}try{localStorage.removeItem('cutroom.profile');}catch(e){}}
 };
 function avatarEl(p,sz){const d=h('span');d.style.cssText=`display:inline-grid;place-items:center;width:${sz}px;height:${sz}px;border-radius:50%;overflow:hidden;background:${p.color||'#2fd5c5'};color:#0b1a18;font-weight:700;font-size:${sz*.45}px;flex:none;vertical-align:middle`;
   if(p.avatar){const i=h('img');i.src=p.avatar;i.style.cssText='width:100%;height:100%;object-fit:cover';d.append(i);}else d.textContent=(p.name||'?').slice(0,1).toUpperCase();return d;}
@@ -3206,9 +3214,18 @@ function showResult(){
 }
 async function saveBlob(blob,filename){
   if(window.Neutralino&&Neutralino.os){
-    try{const ext=filename.split('.').pop();const p=await Neutralino.os.showSaveDialog('저장',{defaultPath:filename,filters:[{name:ext.toUpperCase(),extensions:[ext]}]});
-      if(!p)return;await Neutralino.filesystem.writeBinaryFile(p,await blob.arrayBuffer());toast('저장했습니다: '+p);}
-    catch(e){toast('저장하지 못했습니다.');}
+    // 큰 영상은 한 번에 보내면 실패하므로 4MB씩 이어서 쓴다
+    let p=null;
+    try{const ext=filename.split('.').pop();p=await Neutralino.os.showSaveDialog('저장',{defaultPath:filename,filters:[{name:ext.toUpperCase(),extensions:[ext]}]});
+      if(!p)return;
+      await Neutralino.filesystem.writeBinaryFile(p,new ArrayBuffer(0));
+      const CH=4*1048576;let off=0;const tt=Date.now();
+      while(off<blob.size){const buf=await blob.slice(off,off+CH).arrayBuffer();await Neutralino.filesystem.appendBinaryFile(p,buf);off+=CH;
+        if(Date.now()-tt>1500)toast(`저장 중… ${Math.min(100,Math.round(off/blob.size*100))}%`);}
+      const st=await Neutralino.filesystem.getStats(p);
+      if(st.size!==blob.size)throw new Error('size '+st.size+'/'+blob.size);
+      toast('저장했습니다: '+p);}
+    catch(e){toast('저장하지 못했습니다: '+((e&&(e.message||e.code))||'디스크 공간과 폴더 권한을 확인해 주세요.')+' — 다른 폴더(문서·바탕화면)를 골라 다시 시도해 보세요.');}
     return;
   }
   let d=null;try{d=window.claude&&window.claude.use?await window.claude.use('downloads'):null;}catch(e){}
@@ -3654,6 +3671,13 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.5.8','2026-11-29','데이터 보존 · 자동 로그인 · 큰 영상 저장 · 재생 헤드 자석',[
+    '앱을 켤 때마다 저장 위치(포트)가 바뀌어 작품·로그인이 사라지던 문제 수정 — 저장 위치를 고정',
+    '로그인 정보·작품 목록·설정을 내 컴퓨터 파일(Velo 폴더)에도 보관 — 업데이트·재시작 후에도 그대로, 자동 로그인',
+    '큰 영상 파일 저장 실패 수정 — 4MB씩 이어 쓰고, 저장 후 파일 크기를 확인',
+    '재생 헤드를 끌 때 클립 시작·끝·마커에서 잠시 달라붙음 (Alt: 자유 이동 / 스냅 버튼으로 끄기)',
+    '재생 헤드 위쪽 손잡이를 직접 끌 수 있음',
+  ]],
   ['1.5.7','2026-11-28','큰 영상 장면 반복(되감김) 근본 수정',[
     '원인: 영상 준비 신호가 자주 떨어지는 큰 파일에서 타임라인이 멈춘 사이 영상은 계속 재생되고, 어긋남을 맞추려 영상을 뒤로 되돌려 같은 장면이 반복됨',
     '이제 재생 중엔 영상이 기준 시계 — 타임라인은 영상을 따라가기만 하고 영상을 뒤로 되돌리지 않음 (사용자가 직접 옮길 때만 이동)',
@@ -3826,11 +3850,25 @@ $('bLayout').onclick=e=>ctxMenu(e,[
   null,{n:'기본 배치로 되돌리기',f:()=>{LAY={topH:null,leftW:null,projW:300,monLeft:false,tlTop:false};applyLayout();}},
   {head:'칸 사이 경계선을 끌면 크기가 바뀌고, 두 번 누르면 원래대로 돌아갑니다.'}]);
 applyLayout();
+/* ===== 앱: 설정·계정·작품 목록을 내 컴퓨터 파일(velo-data.json)에도 보관 =====
+   앱을 껐다 켜거나 업데이트해도, 저장 위치가 바뀌어도 로그인과 작품이 남도록 한다. */
+let mirrorLast='',mirrorBusy=false;
+async function mirrorSave(){
+  if(!IS_APP||!window.Neutralino||!window.VELO_DIR||mirrorBusy)return;
+  const o={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^(cutroom|velo)/.test(k))o[k]=localStorage.getItem(k);}}catch(e){return;}
+  const str=JSON.stringify(o);if(str===mirrorLast)return;mirrorBusy=true;
+  try{const f=window.VELO_DIR+'/velo-data.json';
+    try{await Neutralino.filesystem.createDirectory(window.VELO_DIR);}catch(e){}
+    try{await Neutralino.filesystem.copy(f,f+'.bak',{overwrite:true});}catch(e){}
+    await Neutralino.filesystem.writeFile(f,str);mirrorLast=str;}catch(e){}
+  mirrorBusy=false;
+}
+if(IS_APP){setInterval(mirrorSave,3000);addEventListener('beforeunload',()=>{mirrorSave();});}
 /* ================= 시작 ================= */
 (async()=>{
   renderQuick();renderSide();renderHome();requestAnimationFrame(frame);
-  if(window.Neutralino&&Neutralino.init){try{Neutralino.init();
-    Neutralino.events.on('windowClose',async()=>{try{if(cur){const th=thumbNow();if(th)cur.thumb=th;await saveNow(true);}}catch(e){}try{p2pReset();}catch(e){}try{await Neutralino.app.exit();}catch(e){window.close();}});}catch(e){}}
+  if(window.Neutralino&&Neutralino.init){try{if(!window.__nlInit){window.__nlInit=1;Neutralino.init();}
+    Neutralino.events.on('windowClose',async()=>{try{if(cur){const th=thumbNow();if(th)cur.thumb=th;await saveNow(true);}}catch(e){}try{await mirrorSave();}catch(e){}try{p2pReset();}catch(e){}try{await Neutralino.app.exit();}catch(e){window.close();}});}catch(e){}}
   $('bLogin').onclick=()=>accountDialog();$('bJoin').onclick=()=>p2pDialog();
   if(window.CUTROOM_USE_CLAUDE)await initStore();
   if(store.mode!=='cloud')await initFirebase();

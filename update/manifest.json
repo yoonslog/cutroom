@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.5.7",
+  "version": "1.5.8",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "큰 영상 장면 반복 근본 수정"
+    "notes": "데이터 보존 · 자동 로그인 · 큰 영상 저장 · 재생 헤드 자석"
   }
 }

@@ -11,14 +11,35 @@ python3 - "$W/ex/resources/index.html" <<'PY'
 import sys;src=open('app/index.html',encoding='utf-8').read()
 a='<script src="../fb-config.js"></script>\n<script>window.CUTROOM_WEB=true;</script>\n<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>'
 assert src.count(a)==1,'script tags changed'
-src=src.replace(a,'<script src="js/neutralino.js"></script>\n<script src="js/peerjs.min.js"></script>\n<script src="fb-config.js"></script>')
+loader='''<script>
+(function(){
+  function run(){var s=document.createElement('script');s.textContent=document.getElementById('velo-main').textContent;document.body.appendChild(s);}
+  try{
+    if(!window.Neutralino){run();return;}
+    Neutralino.init();window.__nlInit=1;
+    (async function(){
+      try{
+        var dir=(await Neutralino.os.getPath('data'))+'/Velo';window.VELO_DIR=dir;var txt=null;
+        try{txt=await Neutralino.filesystem.readFile(dir+'/velo-data.json');}catch(e){}
+        if(!txt){try{txt=await Neutralino.filesystem.readFile(dir+'/velo-data.json.bak');}catch(e){}}
+        if(txt){var o=JSON.parse(txt);for(var k in o){if(localStorage.getItem(k)==null)localStorage.setItem(k,o[k]);}}
+      }catch(e){}
+      run();
+    })();
+  }catch(e){run();}
+})();
+</script>'''
+src=src.replace(a,'<script src="js/neutralino.js"></script>\n<script src="js/peerjs.min.js"></script>\n<script src="fb-config.js"></script>\n'+loader)
+# 본문 스크립트(로더 바로 뒤의 <script>)를 실행 보류 상태로 바꾼다
+j=src.index('<script>\n',src.index(loader)+len(loader))
+src=src[:j]+'<script type="text/plain" id="velo-main">\n'+src[j+len('<script>\n'):]
 open(sys.argv[1],'w',encoding='utf-8').write(src)
 PY
 cp app/favicon.png app/logo.png $W/ex/resources/; cp app/logo.png $W/ex/resources/icons/appIcon.png
 cp fb-config.js $W/ex/resources/fb-config.js 2>/dev/null || true
 python3 - "$W/ex/neutralino.config.json" "$VER" <<'PY'
 import json,sys;p=sys.argv[1];c=json.load(open(p))
-c['applicationId']='kr.cutroom.app';c['version']=sys.argv[2]
+c['applicationId']='kr.cutroom.app';c['port']=52817;c['version']=sys.argv[2]
 w=c['modes']['window'];w['title']='Velo';w['icon']='/resources/icons/appIcon.png';w['exitProcessOnClose']=True
 c['cli']['binaryName']='Velo'
 json.dump(c,open(p,'w'),indent=2,ensure_ascii=False)
