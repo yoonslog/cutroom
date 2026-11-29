@@ -469,7 +469,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.6.2';
+const VELO_VERSION='1.6.3';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -515,8 +515,8 @@ function mkPair(sid,tr,start,o){
 }
 const TXT_DEF={text:'자막을 입력하세요',font:'Noto Sans KR',bold:true,size:64,track:0,lead:1.25,align:'center',fill:'#ffffff',
   strokes:[{c:'#000000',w:6}],bg:false,bgc:'#000000',bgo:60,bgr:16,sh:false,shc:'#000000',sho:60,shb:8,shd:6,sha:45,
-  grad:false,g1:'#ffe14a',g2:'#ff5fa2',gang:0,gstops:null,gtype:'linear',cnt:null,ain:'none',ainD:.4,aout:'none',aoutD:.3,loop:'none',loopD:1.2,loopS:100,anchor:'mc',styles:null,kara:false,karaC:'#ffe14a',k0:null,k1:null,band:false,bandC:'#9cc7f7',bandH:24,skew:0};
-const TXT_STYLE=['gstops','gtype','anchor','font','bold','size','track','lead','align','fill','grad','g1','g2','gang','strokes','bg','bgc','bgo','bgr','sh','shc','sho','shb','shd','sha','ain','ainD','aout','aoutD','loop','loopD','loopS','kara','karaC','band','bandC','bandH','skew'];
+  grad:false,g1:'#ffe14a',g2:'#ff5fa2',gang:0,gstops:null,gtype:'linear',cnt:null,ain:'none',ainD:.4,aout:'none',aoutD:.3,loop:'none',loopD:1.2,loopS:100,anchor:'mc',styles:null,kara:false,karaC:'#ffe14a',k0:null,k1:null,band:false,bandC:'#9cc7f7',bandH:24,bandA:0,skew:0};
+const TXT_STYLE=['gstops','gtype','anchor','font','bold','size','track','lead','align','fill','grad','g1','g2','gang','strokes','bg','bgc','bgo','bgr','sh','shc','sho','shb','shd','sha','ain','ainD','aout','aoutD','loop','loopD','loopS','kara','karaC','band','bandC','bandH','bandA','skew'];
 function mkText(tr,start,o){
   return normText(Object.assign({id:uid(),kind:'text',src:null,tr,start,in:0,out:4,speed:1},baseV(),{y:85},clone(TXT_DEF),clone(o||{})));
 }
@@ -955,7 +955,7 @@ function drawTextLocal(g,c,u,k,W0){
   each((G,x,y)=>{g.fillStyle=G.s&&G.s.c?G.s.c:baseFill;g.fillText(G.ch,x,y);
     if(G.s&&G.s.u){const fs=px*(G.s.s||1);g.fillRect(x,y+fs*.48,G.w,Math.max(1,fs*.07));}});
   if(c.band&&c.bandH>0){const bh2=px*.84,bt0=px*.42;
-    each((G,x,y)=>{const top=y+bt0-bh2*clamp(c.bandH,0,100)/100;g.save();g.beginPath();g.rect(x-px,top,G.w+px*2,px*3);g.clip();
+    each((G,x,y)=>{const top=y+bt0-bh2*clamp(c.bandH,0,100)/100;const ta=Math.tan((c.bandA||0)*Math.PI/180),xa=x-px,xb=x+G.w+px;g.save();g.beginPath();g.moveTo(xa,top+ta*xa);g.lineTo(xb,top+ta*xb);g.lineTo(xb,top+px*4);g.lineTo(xa,top+px*4);g.closePath();g.clip();
       g.fillStyle=c.bandC||'#9cc7f7';g.fillText(G.ch,x,y);g.restore();});}
   shadowOff();
   if(c.kara){
@@ -2053,7 +2053,7 @@ function bandEditor(C){
   const s0=section('아랫부분 색 띠');
   s0.append(check('사용',()=>!!C().band,v=>{C().band=v;renderPanels();}));
   if(!C().band)return s0;
-  s0.append(color('띠 색',()=>C().bandC||'#9cc7f7',v=>C().bandC=v),slider('띠 높이 (올리고 내리기)',0,100,1,()=>C().bandH==null?24:C().bandH,v=>C().bandH=v,v=>v+'%'));
+  s0.append(color('띠 색',()=>C().bandC||'#9cc7f7',v=>C().bandC=v),slider('띠 높이 (올리고 내리기)',0,100,1,()=>C().bandH==null?24:C().bandH,v=>C().bandH=v,v=>v+'%'),slider('띠 기울기',-45,45,1,()=>C().bandA||0,v=>C().bandA=v,v=>Math.round(v)+'°'));
   s0.append(h('p','hint','글자 아래쪽을 다른 색으로 채웁니다. 슬라이더를 올리면 띠가 위로 올라오고, 내리면 줄어듭니다. 가운데 마우스 휠로도 조절할 수 있습니다.'));
   const sl=s0.querySelector('input[type=range]');if(sl)sl.onwheel=e=>{e.preventDefault();const x=C();x.bandH=clamp((x.bandH==null?24:x.bandH)+(e.deltaY<0?2:-2),0,100);sl.value=x.bandH;sl.oninput();};
   return s0;
@@ -3845,6 +3845,9 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.6.3','2026-11-29','글자 띠 기울기 조절',[
+    '글자 아랫부분 색 띠에 "띠 기울기" 슬라이더 추가 (-45°~45°, 띠 윗선이 비스듬하게)'
+  ]],
   ['1.6.2','2026-11-29','붙여넣기 위 트랙 · 글자 기울기 · 재생 떨림 수정 · 60fps',[
     '복사·붙여넣기 할 자리에 글자·영상이 이미 있으면 비어 있는 위쪽 트랙으로 자동으로 올라감',
     '글자 "기울기" 슬라이더 추가 (왼쪽/오른쪽 45°까지)',
