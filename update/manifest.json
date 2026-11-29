@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.5.9",
+  "version": "1.6.0",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "미리보기 크기 조절 · 반복 애니메이션 · 숫자 직접 입력"
+    "notes": "키프레임 끌어서 이동 · 우클릭 가속 메뉴"
   }
 }

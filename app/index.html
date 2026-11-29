@@ -230,9 +230,10 @@ body.picking #cv{cursor:crosshair}
 .clip .anb,.clip .ane{position:absolute;bottom:0;height:7px;background:#ffd84a;z-index:3;cursor:ew-resize;border-radius:2px;opacity:.9}
 .clip .anb{left:0}.clip .ane{right:0}
 .clip .anb:hover,.clip .ane:hover{opacity:1;height:9px}
-.clip .kf{position:absolute;bottom:9px;width:9px;height:9px;background:#fff;transform:translateX(-50%) rotate(45deg);border:1px solid #0008;z-index:3;cursor:pointer}
+.clip .kf{position:absolute;bottom:9px;width:11px;height:11px;background:#fff;transform:translateX(-50%) rotate(45deg);border:1px solid #0008;z-index:3;cursor:pointer}
 .clip .kf.ease{border-radius:50%;transform:translateX(-50%);background:#ffd25a}
 .clip .kf.hold{transform:translateX(-50%);background:#ff7a7a;border-radius:1px}
+.clip .kf:hover{background:#2fd5c5}.clip .kf.drag{cursor:ew-resize}
 .clip .kf.sel{outline:2px solid var(--accent,#2fd5c5);outline-offset:1px}
 .kfa .props{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .kfa .props button.on{background:var(--accent,#2fd5c5);color:#062}
@@ -467,7 +468,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.5.9';
+const VELO_VERSION='1.6.0';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -544,7 +545,7 @@ function val(c,p,u){
 }
 /* 키프레임 보간(가속) — k[i][2]: 없음=선형, 'hold'=정지, [x1,y1,x2,y2]=베지어 */
 const KEASE={in:[.42,0,1,1],out:[0,0,.58,1],io:[.42,0,.58,1],back:[.34,1.56,.64,1],snap:[.7,0,.84,0],fast:[.16,1,.3,1]};
-const KEASE_NAME={lin:'선형',in:'천천히 시작 (가속)',out:'천천히 끝 (감속)',io:'부드럽게 (가속·감속)',fast:'빠르게 튀어나감',snap:'몰아서 한 번에',back:'살짝 넘쳤다 돌아옴',hold:'정지 (다음 키까지 유지)',custom:'사용자 곡선'};
+const KEASE_NAME={lin:'선형',in:'천천히 시작 · 가속 (Ease In)',out:'천천히 끝 · 감속 (Ease Out)',io:'부드럽게 · 가속+감속 (Easy Ease)',fast:'빠르게 튀어나감',snap:'몰아서 한 번에',back:'살짝 넘쳤다 돌아옴',hold:'정지 (Hold)',custom:'베지어 (사용자 곡선)'};
 function bezAt(x1,y1,x2,y2,x){
   if(x<=0)return 0;if(x>=1)return 1;
   const cx=3*x1,bx=3*(x2-x1)-cx,ax=1-cx-bx,cy=3*y1,by=3*(y2-y1)-cy,ay=1-cy-by;
@@ -1343,14 +1344,25 @@ function renderTimeline(){
       if(c.aout&&c.aout!=='none')bar('ane','aoutD',-1,'퇴장');
     }
     {const seen=new Set();
-    const showKf=kfView||!c.kind||c.kind!=='text';
+    const showKf=true;
     for(const p of ANIM)if(isAnim(c,p))c[p].k.forEach((k,ki)=>{if(k[0]<0||k[0]>d)return;if(!showKf&&c.kind==='text')return;const key=k[0].toFixed(2);if(seen.has(key))return;seen.add(key);
       const ek=kEaseKind(k[2]),kd=h('div','kf'+(ek==='hold'?' hold':ek!=='lin'?' ease':'')+(kfSel&&kfSel.id===c.id&&Math.abs((byId(c.id)[kfSel.p]?.k?.[kfSel.i]?.[0]??-9)-k[0])<.021?' sel':''));
       kd.style.left=(k[0]*pps)+'px';
       const props=ANIM.filter(q=>isAnim(c,q)&&c[q].k.some(z=>Math.abs(z[0]-k[0])<.021)).map(q=>PNAME[q]);
-      kd.title=`키프레임 ${k[0].toFixed(2)}초 · ${props.join(', ')} · ${KEASE_NAME[ek]}\n누르면 이동 · 우클릭하면 가속 바꾸기`;
+      kd.title=`키프레임 ${k[0].toFixed(2)}초 · ${props.join(', ')} · ${KEASE_NAME[ek]}\n누르면 이동 · 좌우로 끌면 시간 변경(Alt: 자석 끔) · 우클릭하면 가속 바꾸기`;
       kd.onpointerdown=e=>{e.stopPropagation();if(e.button)return;setPlaying(false);selectOnly(c.id);kfSel={id:c.id,p,i:ki};seek(c.start+k[0]);
-        if(topTab!=='kfa')topTab=c.kind==='text'?'gfx':'fx';afterSelect();};
+        if(topTab!=='kfa')topTab=c.kind==='text'?'gfx':'fx';afterSelect();
+        if(P.lock&&P.lock[c.tr])return;
+        /* 드래그로 시간 이동: 같은 시점의 모든 속성 키프레임이 함께 움직임 (Alt: 자석 끄기) */
+        const cid=c.id,u0=k[0],cd=dur(c),refs=[];
+        for(const q of ANIM)if(isAnim(c,q)){const kk=c[q].k;const ix=kk.findIndex(z=>Math.abs(z[0]-u0)<.021);if(ix>=0)refs.push({kk,ix,ref:kk[ix]});}
+        let lo=0,hi=cd;for(const r of refs){if(r.ix>0)lo=Math.max(lo,r.kk[r.ix-1][0]+.03);if(r.ix<r.kk.length-1)hi=Math.min(hi,r.kk[r.ix+1][0]-.03);}
+        const pts=[0,cd,t-c.start];
+        dragX(e,(dx,ev)=>{let nu=u0+dx/pps;
+          if(!ev.altKey){let b=null,bd=8/pps;for(const x of pts){const dd=Math.abs(x-nu);if(dd<bd){bd=dd;b=x;}}if(b!=null)nu=b;}
+          nu=+clamp(nu,lo,Math.max(lo,hi)).toFixed(3);for(const r of refs)r.ref[0]=nu;
+          const cc=byId(cid);if(cc)seek(cc.start+nu);renderTimeline();draw&&draw();},
+          m=>{if(m)refresh(true);});};
       kd.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();setPlaying(false);selectOnly(c.id);kfSel={id:c.id,p,i:ki};afterSelect();ctxMenu(e,kfMenu(c.id,k[0]));};
       el.append(kd);});}
     el.onpointerdown=e=>{
@@ -3624,6 +3636,9 @@ function kfMenu(id,u){
   return[{head:'다음 키프레임까지 움직이는 방식'},it('lin'),it('in'),it('out'),it('io'),it('fast'),it('snap'),it('back'),it('hold'),null,
     {n:'곡선 직접 조절… (애니메이션 컨트롤)',f:()=>{topTab='kfa';renderPanels();}},
     {n:'여기로 이동',f:()=>{const cc=byId(id);if(cc)seek(cc.start+u);}},
+    {n:'재생 헤드에 키프레임 추가 (현재 값)',f:()=>{const cc=byId(id);if(!cc)return;const nu=uOf(cc);pushHistory();let n=0;
+      for(const p of ANIM)if(isAnim(cc,p)){const k=cc[p].k;if(k.some(z=>Math.abs(z[0]-nu)<.021))continue;k.push([nu,val(cc,p,nu)]);k.sort((a,b)=>a[0]-b[0]);n++;}
+      renderTimeline();renderPanels();draw();toast(n?`키프레임 ${n}개 추가`:'이미 키프레임이 있습니다');}},
     {n:'이 시점 키프레임 삭제',cls:'danger',f:()=>{const cc=byId(id);if(!cc)return;pushHistory();
       for(const p of ANIM)if(isAnim(cc,p)){const k=cc[p].k;const i=k.findIndex(z=>Math.abs(z[0]-u)<.021);if(i>=0){if(k.length>1)k.splice(i,1);else cc[p]=k[0][1];}}
       kfSel=null;renderTimeline();renderPanels();}}];
@@ -3736,6 +3751,11 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.6.0','2026-11-29','키프레임 끌어서 이동 · 우클릭 가속 메뉴',[
+    '타임라인의 키프레임 ◆를 좌우로 끌어 시간 이동 (같은 시점의 모든 속성이 함께 이동, 재생 헤드·클립 끝에 자석, Alt는 자유 이동)',
+    '자막 클립에서도 키프레임이 항상 표시되고 더 크게 보임',
+    '키프레임 우클릭: 선형·Ease In·Ease Out·Easy Ease·정지(Hold)·베지어 등 프리미어 프로 방식 보간 선택, 재생 헤드에 키프레임 추가'
+  ]],
   ['1.5.9','2026-11-29','미리보기 크기 조절 · 반복 애니메이션 · 숫자 직접 입력',[
     '미리보기(프로그램 모니터)에서 선택한 자막의 모서리 네모를 끌어 글자 크기 조절 (영상·이미지·요소는 비율)',
     '반복 애니메이션 11종: 둥실둥실·두근두근·통통 튀기·부르르 떨기·갸웃갸웃·시계추·깜빡깜빡·빙글빙글·출렁출렁·커졌다 작아졌다·덜덜 — 주기와 세기 조절',
