@@ -373,6 +373,7 @@ kbd{font:11.5px var(--font);border:1px solid var(--line);border-bottom-width:2px
   <button id="bImport" title="Ctrl+I">가져오기</button>
   <button id="bStudio" title="Velo Studio: 썸네일 · 이미지 · 이미지 애니메이션을 만들어 타임라인에 넣습니다">🖼 이미지 편집기</button>
   <button id="bCollab">공동 작업</button>
+  <button id="bAI" title="Claude 같은 AI가 이 편집기를 조작하도록 연결 (MCP)">🤖 AI 연결</button>
   <button id="bLayout" title="패널 위치와 크기">🧩 화면 배치</button>
   <button id="bKeys">⌨ 단축키</button>
   <select id="res" aria-label="시퀀스 크기">
@@ -469,7 +470,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.6.5';
+const VELO_VERSION='1.7.0';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1109,7 +1110,7 @@ function applyMask(g,c,bw,bh){
     ls.forEach((l,i)=>mctx.fillText(l,cx,cy+(i-(ls.length-1)/2)*px*1.15));}
   g.save();g.setTransform(1,0,0,1,0,0);g.filter='none';g.globalAlpha=1;g.globalCompositeOperation=m.inv?'destination-out':'destination-in';g.drawImage(mcv,0,0);g.restore();
 }
-let bgc=null,bgx=null;
+let bgc=null,bgx=null,noOv=false;
 function drawBody(c,u,alpha,o){
   o=o||{};const L=c.lum,ov=!isGfx(c)&&(L.temp||L.tint||L.vig),mk=!isGfx(c)&&c.mask&&c.mask.type&&c.mask.type!=='none',off=ov||mk,g=off?octx:ctx;
   if(off){octx.setTransform(Q,0,0,Q,0,0);octx.globalCompositeOperation='source-over';octx.globalAlpha=1;octx.filter='none';octx.clearRect(0,0,W,H);}
@@ -1182,7 +1183,7 @@ function draw(){
   boxes.clear();
   let tt=t;if(tt>=total&&total>0)tt=total-.02;
   for(const tr of VT){if(P.off[tr])continue;const c=clipAt(tr,tt);if(c)drawClip(c,tt-c.start);}
-  if(!playing&&!exporting){
+  if(!playing&&!exporting&&!noOv){
     ctx.save();ctx.strokeStyle='#2fd5c5';ctx.lineWidth=Math.max(2,H/360);ctx.setLineDash([H/60,H/90]);
     for(const id of selIds){const b=boxes.get(id);if(b&&!(b.w>=W*.97&&b.h>=H*.97&&id!==selId))ctx.strokeRect(b.x,b.y,b.w,b.h);}ctx.restore();
     const dk=W/(cv.clientWidth||W);
@@ -3879,6 +3880,11 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.7.0','2026-11-29','AI 연결 (MCP 서버) — Claude가 직접 편집',[
+    'Claude 같은 AI가 편집기를 직접 조작하는 MCP 서버(velo-mcp.js) 추가: 자막·클립 추가, 자르기·이동·삭제, 효과·마스크·키프레임·전환, 폴더, 스크린샷 확인까지 25개 도구',
+    '편집기 위쪽 "🤖 AI 연결" 버튼으로 켜고 끔 (내 컴퓨터 127.0.0.1에서만 연결, 모든 AI 편집은 되돌리기 가능)',
+    'velo-mcp.js는 Node.js만 있으면 설치 없이 실행: https://yoonslog.github.io/cutroom/download/velo-mcp.js'
+  ]],
   ['1.6.5','2026-11-29','마스크 (원·사각형·글자 모양으로 오려내기)',[
     '영상·사진 효과 컨트롤에 "마스크" 추가: 원, 타원, 사각형, 둥근 사각형, 글자 모양으로 오려 냄 (글자를 고르면 글자 안에만 영상이 보임)',
     '마스크 크기·위치·모서리 둥글기·가장자리 부드럽게·반전 조절 (자막 클립에는 적용되지 않음)'
@@ -4165,6 +4171,99 @@ addEventListener('message',async e=>{
 $('openStudio').onclick=()=>openStudio();
 $('bStudio').onclick=()=>openStudio();
 $('bGrabThumb').onclick=async()=>{if(!cur)return;const b=await grabFrameBlob();openStudio({init:{type:'cutroom-studio-init',image:b,w:P.w||W,h:P.h||H,name:(cur.name||'작품')+' 썸네일'}});};
+/* ================= AI 연결 (MCP) : Claude 같은 AI가 이 편집기를 조작 ================= */
+const AI={ws:null,state:'off',delay:3000,timer:null};
+const aiSleep=ms=>new Promise(r=>setTimeout(r,ms));
+const aiNeed=()=>{if(!cur)throw new Error('열려 있는 작품이 없습니다. 먼저 작품을 열어 주세요.');};
+const aiClip=id=>{const c=byId(id);if(!c)throw new Error('클립을 찾을 수 없습니다: '+id);return c;};
+const aiRound=v=>typeof v==='number'?+v.toFixed(3):v;
+function aiSummary(c){
+  const s=S[c.src],o={id:c.id,kind:c.kind,track:c.tr,start:aiRound(c.start),end:aiRound(end(c)),duration:aiRound(dur(c))};
+  if(s)o.source=s.name;if(c.src)o.source_id=c.src;if(c.kind==='text')o.text=c.text;
+  for(const k of ['x','y','scale','rot','op','vol'])if(c[k]!==undefined)o[k]=typeof c[k]==='object'?'keyframes('+c[k].k.length+')':c[k];
+  if(c.mask&&c.mask.type!=='none')o.mask=c.mask.type;if(c.ain&&c.ain!=='none')o.in_anim=c.ain;if(c.loop&&c.loop!=='none')o.loop_anim=c.loop;
+  if(c.fx&&c.fx.blur)o.blur=c.fx.blur;if(c.link)o.linked=true;return o;
+}
+const AIOPS={
+  get_project(){aiNeed();const b=BIN();
+    return{name:cur.name,width:P.w,height:P.h,fps:P.fps,total_seconds:aiRound(total),playhead:aiRound(t),playing:!!playing,
+      video_tracks:VT,audio_tracks:AT,hidden_tracks:Object.keys(P.off||{}).filter(k=>P.off[k]),locked_tracks:Object.keys(P.lock||{}).filter(k=>P.lock[k]),
+      sources:Object.values(S).filter(s=>!b.del.includes(s.id)&&s.type!=='adj').map(s=>({id:s.id,name:s.name,type:s.type,duration:aiRound(s.duration),width:s.w,height:s.h,folder:(b.folders.find(f=>f.id===b.map[s.id])||{}).name||null})),
+      folders:b.folders.map(f=>({id:f.id,name:f.name})),
+      clips:[...P.clips].sort((a,b)=>a.start-b.start).map(aiSummary)};},
+  get_clip({id}){aiNeed();return clone(aiClip(id));},
+  list_templates(){return{text_templates:TEMPLATES.map(x=>x[0]),in_animations:IN_ANIMS.map(a=>a[0]+' = '+a[1]),loop_animations:LOOP_ANIMS.map(a=>a[0]+' = '+a[1]),
+    transitions:TRANS.map(a=>a[0]+' = '+a[1]),mask_types:['none','circle','ellipse','rect','round','text'],ease_names:Object.keys(KEASE).concat(['hold'])};},
+  add_text({text,start,duration,track,x,y,size,color,font,bold,template,props}){aiNeed();
+    const st=start==null?t:+start,dr=duration>0?+duration:4,tr=track||freeTrack(['V2','V3','V4','V5'],st,st+dr)||'V5';
+    const tp=template?TEMPLATES.find(z=>z[0]===template):null;if(template&&!tp)throw new Error('없는 템플릿: '+template+' (list_templates로 확인)');
+    const o=Object.assign({},tp?clone(tp[1]):{},props||{});if(text!=null)o.text=String(text);if(x!=null)o.x=+x;if(y!=null)o.y=+y;
+    if(size!=null)o.size=+size;if(color)o.fill=color;if(font)o.font=font;if(bold!=null)o.bold=!!bold;
+    pushHistory();const c=mkText(tr,Math.max(0,st),o);c.in=0;c.out=dr;c.speed=1;placeOverwrite(c);selectOnly(c.id);relayout();refresh(true);loadFont(c);return aiSummary(c);},
+  add_clip({source_id,track,start}){aiNeed();if(!S[source_id])throw new Error('없는 소스: '+source_id);
+    const before=new Set(P.clips.map(c=>c.id));addFromSource(source_id,'over',track,start==null?t:+start);relayout();refresh(true);
+    return P.clips.filter(c=>!before.has(c.id)).map(aiSummary);},
+  add_shape({props,start,duration,track}){aiNeed();const st=start==null?t:+start,dr=duration>0?+duration:4,tr=track||freeTrack(['V2','V3','V4','V5'],st,st+dr)||'V5';
+    pushHistory();const c=mkShape(tr,Math.max(0,st),props||{});c.in=0;c.out=dr;placeOverwrite(c);selectOnly(c.id);relayout();refresh(true);return aiSummary(c);},
+  update_clip({id,props}){aiNeed();const c=aiClip(id);pushHistory();const MERGE=['fx','lum','mask','tin','tout'];
+    for(const k in props||{}){if(['id','kind','src'].includes(k))continue;const v=props[k];
+      if(MERGE.includes(k)&&v&&typeof v==='object'&&c[k]&&typeof c[k]==='object')Object.assign(c[k],v);else c[k]=v;}
+    if(c.kind==='text')normText(c);if(c.mask&&c.kind!=='text')c.mask=Object.assign({},MASK_DEF,c.mask);
+    clearRegion(c.tr,c.start,end(c),new Set([c.id]));relayout();refresh(true);return aiSummary(c);},
+  move_clip({id,start,track}){const p={};if(start!=null)p.start=Math.max(0,+start);if(track)p.tr=track;return AIOPS.update_clip({id,props:p});},
+  trim_clip({id,in_point,out_point}){const p={};if(in_point!=null)p.in=+in_point;if(out_point!=null)p.out=+out_point;return AIOPS.update_clip({id,props:p});},
+  split_clip({id,at}){aiNeed();const c=aiClip(id);if(!(at>c.start+.03&&at<end(c)-.03))throw new Error('자를 시간이 클립 안쪽이 아닙니다.');
+    pushHistory();const out=[];for(const x of [c,...partners(c)]){const n=splitClip(x,+at);if(n)out.push(aiSummary(n));}relayout();refresh(true);return{new_clips:out};},
+  delete_clips({ids,ripple}){aiNeed();const l=(ids||[]).filter(byId);if(!l.length)throw new Error('지울 클립이 없습니다.');selIds=new Set(l);selId=l[0];delSelected(!!ripple);return{deleted:l.length};},
+  set_keyframes({id,prop,keys,constant}){aiNeed();const c=aiClip(id);if(!ANIM.includes(prop))throw new Error('prop은 '+ANIM.join(', ')+' 중 하나');
+    pushHistory();if(constant!=null){c[prop]=+constant;}else{
+      const k=(keys||[]).map(z=>{const q=[aiRound(+z[0]),+z[1]];if(z[2]!=null&&z[2]!=='lin')q.push(z[2]);return q;}).sort((a,b)=>a[0]-b[0]);
+      if(!k.length)throw new Error('keys가 비었습니다.');c[prop]={k};}
+    refresh(true);return aiSummary(c);},
+  set_speed({id,percent}){aiNeed();const c=aiClip(id);pushHistory();setSpeed(c,+percent);relayout();refresh(true);return aiSummary(c);},
+  set_transition({id,type,where,duration}){aiNeed();const c=aiClip(id);if(!TRANS.some(z=>z[0]===type)&&type!=='none')throw new Error('없는 전환: '+type);pushHistory();
+    const key=where==='out'?'tout':'tin';if(type==='none')c[key]=null;else c[key]={type,dur:duration>0?+duration:Math.min(.6,dur(c)/2)};refresh(true);return aiSummary(c);},
+  set_track({track,hidden,locked}){aiNeed();if(![...VT,...AT].includes(track))throw new Error('없는 트랙');pushHistory();
+    if(hidden!=null)P.off[track]=!!hidden;if(locked!=null){P.lock=P.lock||{};P.lock[track]=!!locked;}refresh(true);return{track,hidden:!!P.off[track],locked:!!(P.lock&&P.lock[track])};},
+  create_folder({name}){aiNeed();pushHistory();const f={id:uid(),name:String(name||'폴더'),open:true};BIN().folders.push(f);renderPanels();return f;},
+  move_source({source_id,folder_id}){aiNeed();if(!S[source_id])throw new Error('없는 소스');if(folder_id&&!BIN().folders.some(f=>f.id===folder_id))throw new Error('없는 폴더');pushHistory();moveToFolder(source_id,folder_id||'');return{ok:true};},
+  delete_source({source_id}){aiNeed();if(!S[source_id])throw new Error('없는 소스');removeSource(source_id);return{ok:true};},
+  set_project({width,height,fps}){aiNeed();if(fps)P.fps=+fps;if(width&&height){W=+width;H=+height;applySize();}refresh(true);return{width:P.w,height:P.h,fps:P.fps};},
+  seek({time}){aiNeed();setPlaying(false);seek(+time);return{playhead:aiRound(t)};},
+  play(){aiNeed();setPlaying(true);return{playing:true};},
+  pause(){aiNeed();setPlaying(false);return{playing:false,playhead:aiRound(t)};},
+  undo(){aiNeed();undo();return{ok:true};},
+  redo(){aiNeed();redo();return{ok:true};},
+  async screenshot({time,width}){aiNeed();setPlaying(false);if(time!=null){seek(+time);await aiSleep(700);}else await aiSleep(80);
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));noOv=true;draw();
+    const w=clamp(+width||960,160,1920),k=Math.min(1,w/cv.width),c2=document.createElement('canvas');c2.width=Math.round(cv.width*k);c2.height=Math.round(cv.height*k);
+    c2.getContext('2d').drawImage(cv,0,0,c2.width,c2.height);noOv=false;draw();return{__image:c2.toDataURL('image/jpeg',.8).split(',')[1],mime:'image/jpeg'};}
+};
+function aiPaint(st){AI.state=st;const b=$('bAI');if(!b)return;
+  b.textContent=st==='on'?'🤖 AI 연결됨':st==='retry'?'🤖 AI 연결 중…':'🤖 AI 연결';b.classList.toggle('on',st==='on');}
+function aiConnect(){
+  if(!lsGet('velo.ai',false)||(AI.ws&&AI.ws.readyState<2))return;
+  let ws;try{ws=new WebSocket('ws://127.0.0.1:'+(lsGet('velo.aiport',52818))+'/velo');}catch(e){AI.timer=setTimeout(aiConnect,AI.delay);return;}
+  AI.ws=ws;aiPaint('retry');
+  ws.onopen=()=>{AI.delay=3000;aiPaint('on');ws.send(JSON.stringify({hello:'velo-editor',version:VELO_VERSION}));};
+  ws.onmessage=async ev=>{let m;try{m=JSON.parse(ev.data);}catch(e){return;}
+    if(!m||m.id==null||!m.op)return;const reply=o=>{try{ws.send(JSON.stringify(Object.assign({id:m.id},o)));}catch(e){}};
+    const fn=AIOPS[m.op];if(!fn||!Object.prototype.hasOwnProperty.call(AIOPS,m.op)){reply({ok:false,error:'알 수 없는 명령: '+m.op});return;}
+    try{const r=await fn(m.args||{});if(m.op!=='screenshot'&&m.op!=='get_project'&&m.op!=='get_clip'&&m.op!=='list_templates')toast('🤖 AI 편집: '+m.op);reply({ok:true,result:r});}
+    catch(e){reply({ok:false,error:String(e&&e.message||e)});}};
+  ws.onclose=()=>{AI.ws=null;if(lsGet('velo.ai',false)){aiPaint('retry');AI.delay=Math.min(15000,AI.delay*1.5);clearTimeout(AI.timer);AI.timer=setTimeout(aiConnect,AI.delay);}else aiPaint('off');};
+  ws.onerror=()=>{};
+}
+function aiToggle(){
+  if(lsGet('velo.ai',false)){lsSet('velo.ai',false);clearTimeout(AI.timer);try{AI.ws&&AI.ws.close();}catch(e){}AI.ws=null;aiPaint('off');toast('AI 연결을 껐습니다.');return;}
+  modal(b=>{b.append(h('h3',null,'AI 연결 (MCP)'));
+    b.append(h('p','hint','Claude 같은 AI가 이 편집기의 영상·자막·효과를 직접 편집하게 합니다. 내 컴퓨터에서 MCP 서버(velo-mcp.js)를 실행해 두면 이 편집기가 자동으로 연결됩니다.'));
+    const pre=h('pre');pre.style.cssText='white-space:pre-wrap;user-select:all;background:#0006;padding:8px;border-radius:6px;font-size:12px';
+    pre.textContent='1) velo-mcp.js 내려받기 → https://yoonslog.github.io/cutroom/download/velo-mcp.js\n\n2) Claude Desktop 설정(claude_desktop_config.json)에 추가:\n{"mcpServers":{"velo":{"command":"node","args":["velo-mcp.js 전체 경로"]}}}\n\n   Claude Code: claude mcp add velo -- node velo-mcp.js 전체 경로\n\n3) Claude를 다시 시작하고, 아래 "연결 켜기"를 누르세요.';
+    b.append(pre);const a=h('div','acts'),x=h('button',null,'닫기'),g=h('button','primary','연결 켜기');x.onclick=closeModal;
+    g.onclick=()=>{lsSet('velo.ai',true);closeModal();aiConnect();toast('AI 연결을 켰습니다. MCP 서버가 실행 중이면 곧 연결됩니다.');};a.append(x,g);b.append(a);});
+}
+$('bAI').onclick=aiToggle;if(lsGet('velo.ai',false)){aiPaint('retry');setTimeout(aiConnect,1500);}
 </script>
 </body>
 </html>
