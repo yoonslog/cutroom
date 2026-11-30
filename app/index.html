@@ -470,7 +470,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.7.0';
+const VELO_VERSION='1.7.1';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -674,9 +674,10 @@ const els=new Map();
 function mediaFor(c){
   const s=S[c.src];if(!s||s.offline||!s.url||(s.type!=='video'&&s.type!=='audio'))return null;
   let m=els.get(c.id);
-  if(m&&m.url!==s.url){m.el.pause();m.el.remove();els.delete(c.id);m=null;}
+  const isV=c.kind==='video';
+  if(m&&(m.url!==s.url||m.isV!==isV)){m.dead=true;m.el.pause();m.el.removeAttribute('src');m.el.remove();els.delete(c.id);m=null;}
   if(!m){
-    const el=document.createElement(s.type==='video'?'video':'audio');
+    const el=document.createElement(isV?'video':'audio');   // 소리 클립은 <audio>: 같은 영상을 두 번 디코딩하지 않는다
     el.preload='metadata';el.playsInline=true;el.src=s.url;$('pool').append(el);
     let gain=null,hp=null,fx=null;
     if(actx){try{const n=actx.createMediaElementSource(el);hp=actx.createBiquadFilter();hp.type='highpass';hp.frequency.value=10;
@@ -685,8 +686,8 @@ function mediaFor(c){
       wet.gain.value=0;ew.gain.value=0;fb.gain.value=0;dl.delayTime.value=.3;
       hp.connect(dry);dry.connect(gain);hp.connect(conv);conv.connect(wet);wet.connect(gain);hp.connect(dl);dl.connect(fb);fb.connect(dl);dl.connect(ew);ew.connect(gain);
       gain.connect(master);fx={dry,conv,wet,dl,fb,ew,size:null};}catch(e){gain=null;hp=null;fx=null;}}
-    m={el,gain,hp,fx,url:s.url};els.set(c.id,m);
-    if(s.type==='video'&&el.requestVideoFrameCallback){m.rv=true;const mm=m,cb=(now,meta)=>{if(els.get(c.id)!==mm)return;
+    m={el,gain,hp,fx,url:s.url,isV};els.set(c.id,m);
+    if(isV&&el.requestVideoFrameCallback){m.rv=true;const mm=m,cb=(now,meta)=>{if(mm.dead)return;
       // 지금 있어야 할 장면(want)에서 멀리 떨어진 프레임(디코더가 잘못 내보낸 옛 장면)은 화면에 올리지 않는다
       const mt=meta&&meta.mediaTime!=null?meta.mediaTime:el.currentTime;
       if(mm.ft==null||mm.want==null||Math.abs(mt-mm.want)<=.5||(mm.rej&&now-mm.rej>1500)){mm.rej=0;cacheFrame(mm,mt);}else if(!mm.rej)mm.rej=now;
@@ -695,16 +696,16 @@ function mediaFor(c){
   return m;
 }
 function evictMedia(){
-  if(els.size<=8)return;
+  if(els.size<=6)return;
   const byId2=new Map(P.clips.map(c=>[c.id,c]));
   const far=[];
   for(const[id,m]of els){const c=byId2.get(id);if(!c){far.push([1e9,id,m]);continue;}
-    const d=t<c.start?c.start-t:t>end(c)?t-end(c):0;if(d>20)far.push([d,id,m]);}
+    const d=t<c.start?c.start-t:t>end(c)?t-end(c):0;if(d>(playing?3:8))far.push([d,id,m]);}
   far.sort((a,b)=>b[0]-a[0]);
-  for(const[,id,m]of far){if(els.size<=8)break;
-    try{m.fc=null;m.el.pause();m.el.removeAttribute('src');m.el.load();m.el.remove();if(m.gain)m.gain.disconnect();if(m.hp)m.hp.disconnect();}catch(e){}els.delete(id);}
+  for(const[,id,m]of far){if(els.size<=6)break;
+    try{m.dead=true;m.fc=null;m.el.pause();m.el.removeAttribute('src');m.el.load();m.el.remove();if(m.gain)m.gain.disconnect();if(m.hp)m.hp.disconnect();}catch(e){}els.delete(id);}
 }
-function dropMedia(){for(const[,m]of els){m.el.pause();m.el.removeAttribute('src');m.el.remove();}els.clear();}
+function dropMedia(){for(const[,m]of els){m.dead=true;m.el.pause();m.el.removeAttribute('src');m.el.remove();}els.clear();}
 const ROOMS={room:['작은 방',.7,3.2],hall:['콘서트홀',2.6,2.4],church:['성당',4.5,1.8],cave:['동굴',3.5,1.4],plate:['밝은 울림',1.4,4]};
 const irCache={};
 function impulse(size){
@@ -731,11 +732,36 @@ function holdsForNext(c){
   const e=end(c);
   return P.clips.some(n=>n.tr===c.tr&&n!==c&&n.tin&&HOLD_OK.has(n.tin.type)&&Math.abs(n.start-e)<2e-3&&t>=n.start&&t<n.start+n.tin.dur);
 }
+/* 컷 넘겨받기: 이어지는 컷(같은 파일의 바로 다음 장면)은 재생 중이던 미디어를 그대로 물려받아 탐색·멈칫 없이 넘어간다 */
+function handoff(){
+  for(const c of P.clips){
+    if(!isMedia(c)||P.off[c.tr])continue;const u=t-c.start;if(u<0||u>=dur(c))continue;
+    const s=S[c.src];if(!s||!s.url)continue;const own=els.get(c.id),want=c.in+u*c.speed,isV=c.kind==='video';
+    if(own&&!own.el.seeking&&own.el.readyState>=3&&!own.el.paused&&Math.abs(own.el.currentTime-want)<.3)continue;
+    let best=null,bd=.3;
+    for(const[id,m]of els){if(id===c.id||m.url!==s.url||m.isV!==isV||m.dead)continue;
+      const p=byId(id);if(p){const pu=t-p.start;if(pu>=0&&pu<dur(p))continue;if(p.speed!==c.speed)continue;}
+      if(m.el.seeking||m.el.readyState<3||m.el.paused)continue;const dd=Math.abs(m.el.currentTime-want);if(dd<bd){bd=dd;best=[id,m];}}
+    if(!best)continue;
+    els.set(c.id,best[1]);best[1].seekGen=seekGen;
+    if(own){els.set(best[0],own);own.seekGen=-1;}else els.delete(best[0]);
+  }
+}
 function sync(){
   const fwd=playing&&rate>0,live=new Set();
+  if(fwd)handoff();
+  const anySolo=P.solo&&AT.some(a=>P.solo[a]);
+  // 미디어(디코더)는 꼭 필요한 클립에만 만든다: 지금 나오는 클립 + 트랙마다 바로 다음 클립 하나.
+  // (모든 클립에 만들면 컷이 많은 큰 영상에서 디코더 수십 개가 떠서 메모리가 터지고 화면이 깨진다)
+  const nxt={},prv={};
+  for(const c of P.clips){if(!isMedia(c))continue;if(c.start>t){const n=nxt[c.tr];if(!n||c.start<n.start)nxt[c.tr]=c;}else{const p=prv[c.tr];if(!p||c.start>p.start)prv[c.tr]=c;}}
   for(const c of P.clips){
-    if(!isMedia(c))continue;const m=mediaFor(c);if(!m)continue;live.add(c.id);
-    const anySolo=P.solo&&AT.some(a=>P.solo[a]);const el=m.el,u=t-c.start,d=dur(c),on=u>=0&&u<d&&!P.off[c.tr]&&!(anySolo&&c.kind==='audio'&&!P.solo[c.tr]);
+    if(!isMedia(c))continue;
+    const u=t-c.start,d=dur(c);let need=u>=0&&u<d;
+    if(!need&&nxt[c.tr]===c&&u>-6){const p=prv[c.tr];   // 이어지는 컷(같은 파일의 바로 다음 장면)은 넘겨받으므로 미리 만들지 않는다
+      need=!(p&&p.src===c.src&&p.speed===c.speed&&Math.abs(end(p)-c.start)<.01&&Math.abs(p.out-c.in)<.05&&t<end(p));}
+    const m=need?mediaFor(c):els.get(c.id);if(!m)continue;live.add(c.id);
+    const el=m.el,on=u>=0&&u<d&&!P.off[c.tr]&&!(anySolo&&c.kind==='audio'&&!P.solo[c.tr]);
     let vol=0;
     if(on&&!c.mute&&fwd){vol=val(c,'vol',u)/100*fadeK(u,d,c.afi||0,c.afo||0);if(c.duck)vol*=duckK(c);}
     if(on||Math.abs(c.start-t)<5||Math.abs(end(c)-t)<2){if(el.preload!=='auto')el.preload='auto';}
@@ -745,9 +771,10 @@ function sync(){
       const want=c.in+u*c.speed;m.want=want;
       if(fwd){
         const lim=isFinite(el.duration)?el.duration-.06:1e9,dv=want-el.currentTime;
-        const r=clamp(c.speed*rate*(1+Math.sign(dv)*(Math.abs(dv)>.25?.08:Math.abs(dv)>.06?.03:0)),.07,16);if(Math.abs(el.playbackRate-r)>.005)el.playbackRate=r;
+        if(c.id!==masterId&&stalled){if(!el.paused)el.pause();setVol(m,0);continue;}   // 화면 영상이 준비될 때까지 소리·다른 영상도 같이 기다린다
+        if(c.id!==masterId){const r=clamp(c.speed*rate*(1+Math.sign(dv)*(Math.abs(dv)>.25?.08:Math.abs(dv)>.06?.03:0)),.07,16);if(Math.abs(el.playbackRate-r)>.005)el.playbackRate=r;}
         if(c.id===masterId){
-          if(m.seekGen!==seekGen){m.seekGen=seekGen;if(Math.abs(dv)>.05&&want<lim)el.currentTime=want;}
+          if(m.seekGen!==seekGen){m.seekGen=seekGen;if(Math.abs(dv)>.25&&want<lim)el.currentTime=want;}
           if(Math.abs(el.playbackRate-c.speed*rate)>.005)el.playbackRate=c.speed*rate;
         }else if(Math.abs(dv)>(el.readyState<3?1.5:.8)&&!el.seeking&&want<lim)el.currentTime=want;
         if(el.paused&&!el.ended&&want<lim)el.play().catch(()=>{});
@@ -759,7 +786,7 @@ function sync(){
     }else{
       if(!el.paused)el.pause();setVol(m,0);m.want=null;
       if(c.kind==='video'&&holdsForNext(c)){const w=Math.max(c.in,c.out-.04);if(Math.abs(el.currentTime-w)>.05&&!el.seeking)el.currentTime=w;}
-      else{const si=c.start-t;if(fwd&&si>0&&si<1&&Math.abs(el.currentTime-c.in)>.05&&!el.seeking)el.currentTime=c.in;}
+      else{const si=c.start-t;if(fwd&&si>0&&si<5&&Math.abs(el.currentTime-c.in)>.05&&!el.seeking)el.currentTime=c.in;}   // 다음 컷은 5초 전부터 미리 찾아 둔다
     }
   }
   for(const[id,m]of els)if(!live.has(id)&&!m.el.paused)m.el.pause();
@@ -1074,18 +1101,26 @@ function cacheFrame(m,mt){
 function frameOf(c){
   const s=S[c.src];if(!s||s.offline)return null;
   if(c.kind==='video'){const m=mediaFor(c);if(!m)return null;const el=m.el,ok=el.readyState>=2&&el.videoWidth&&!el.seeking;
-    if(m.rv&&m.ft!=null&&!exporting&&c.kind==='video')return [m.fc,m.fw,m.fh,m.fq];
-    if(ok){const vw=el.videoWidth,vh=el.videoHeight;if(!m.rv||m.ft==null)cacheFrame(m);
-      lastFrames.set(c.src,m);return [el,vw,vh,1];}
-    const lf=m.ft!=null?m:lastFrames.get(c.src);
-    if(lf&&lf.ft!=null){waitingVid=true;return [lf.fc,lf.fw,lf.fh,lf.fq];}
+    // 보관해 둔 프레임이 지금 나와야 할 장면에서 멀면(다른 장면) 절대 쓰지 않는다
+    const near=x=>m.want==null||Math.abs(x-m.want)<=.75;
+    if(exporting){if(ok)return [el,el.videoWidth,el.videoHeight,1];}
+    else if(m.rv){
+      // 멈춘 상태에서 위치를 옮기면 브라우저가 새 프레임을 알려 주지 않을 때가 있다 → 영상에서 직접 받아 온다(옛 장면이 남지 않게)
+      if(ok&&el.paused&&m.want!=null&&Math.abs(el.currentTime-m.want)<=.05&&(m.ft==null||Math.abs(m.ft-el.currentTime)>.02))cacheFrame(m,el.currentTime);
+      if(m.ft!=null&&near(m.ft)){trackLast.set(c.tr,{m,ft:m.ft});return [m.fc,m.fw,m.fh,m.fq];}
+      if(ok&&near(el.currentTime)&&m.ft==null){cacheFrame(m);if(m.ft!=null){trackLast.set(c.tr,{m,ft:m.ft});return [m.fc,m.fw,m.fh,m.fq];}}}
+    else if(ok&&near(el.currentTime)){cacheFrame(m);return [el,el.videoWidth,el.videoHeight,1];}
     waitingVid=true;
+    // 아직 준비가 안 됐으면 이 트랙에 방금까지 나오던 화면을 그대로 둔다(옛 장면이 번쩍이지 않게)
+    const tl=trackLast.get(c.tr);
+    if(tl&&tl.m.fc&&tl.m.ft!=null&&(tl.m===m?true:Math.abs(tl.m.ft-tl.ft)<1))return [tl.m.fc,tl.m.fw,tl.m.fh,tl.m.fq];
+    if(m.ft==null&&ok&&m.want==null)return [el,el.videoWidth,el.videoHeight,1];
     if(s.thumb&&s.w){if(!s.thImg){s.thImg=new Image();s.thImg.src=shortUrl(s.thumb);}
       const ti=s.thImg;if(ti.complete&&ti.naturalWidth)return [ti,s.w,s.h,ti.naturalWidth/s.w];}
     return null;}
   if(c.kind==='image'&&s.img)return [s.img,s.w,s.h];return null;
 }
-const boxes=new Map(),lastFrames=new Map();let waitingVid=false,waitSince=0;
+const boxes=new Map(),lastFrames=new Map(),trackLast=new Map();let waitingVid=false,waitSince=0;
 function outer(g,o){
   if(o.clipW!=null){g.beginPath();g.rect(0,0,o.clipW,H);g.clip();}
   if(o.clipR!=null){g.beginPath();g.arc(W/2,H/2,Math.max(0,o.clipR),0,7);g.clip();}
@@ -1242,12 +1277,12 @@ function masterClock(){
   const vt=c.start+(el.currentTime-c.in)/c.speed;
   return Math.min(vt,end(c)-1e-3);
 }
-let lastNow=performance.now(),liveUpd=[],fAvg=16,fPrev=0,qAt=0;
+let lastNow=performance.now(),liveUpd=[],fAvg=16,fPrev=0,qAt=0,stalled=false;
 function frame(now){
   const dt=Math.min(.1,(now-lastNow)/1000);lastNow=now;
   if(cur){
     if(playing){
-      const mc=masterClock();
+      const mc=masterClock();stalled=mc===false;
       if(mc===null)t+=dt*rate;
       else if(mc!==false){/* 영상 시계는 프레임 단위로 뚝뚝 바뀌므로 그대로 쓰면 자막·움직임이 떨린다 → 직접 부드럽게 흘리고 영상과의 차이만 천천히 보정 */
         const err=mc-t;
@@ -1259,8 +1294,9 @@ function frame(now){
     }
     if(playing&&!exporting){/* 프레임이 16ms를 넘기면 화면 해상도를 낮춰 60fps 유지, 여유가 생기면 다시 올림 */
       fAvg=fAvg*.9+(now-fPrev)*.1;
-      if(now-qAt>700){if(fAvg>18&&qScale>.5){qScale=Math.max(.5,qScale-.25);qAt=now;fitCanvas();}
-        else if(fAvg<12.5&&qScale<1){qScale=Math.min(1,qScale+.25);qAt=now;fitCanvas();}}}
+      /* 재생 도중에는 낮추기만 한다(올렸다 내렸다 하면 화면이 출렁인다). 멈추면 원래 화질로 복구 */
+      if(now-qAt>1500&&fAvg>19&&qScale>.5&&!stalled){qScale=Math.max(.5,qScale-.25);qAt=now;fitCanvas();}}
+    else stalled=false;
     fPrev=now;
     waitingVid=false;sync();draw();updPlayhead();
     {const lo=$('vload');if(lo){if(waitingVid){if(!waitSince)waitSince=now;}else waitSince=0;const show=waitSince&&now-waitSince>250;if(lo.classList.contains('on')!==!!show)lo.classList.toggle('on',!!show);}}
@@ -1273,6 +1309,7 @@ function setPlaying(v,r){
   if(v&&total<=0)return;rate=r||1;
   if(v&&rate>0&&t>=total-.01)t=0;
   if(!v&&qScale!==1){qScale=1;fitCanvas();}
+  if(v){qAt=performance.now();fAvg=16;}
   playing=v;wake();$('play').textContent=v?'❚❚ 정지':'▶ 재생';
 }
 function seek(v){t=clamp(v,0,total);seekGen++;}
@@ -3880,6 +3917,13 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.7.1','2026-11-30','큰 영상·컷 많은 작품 미리보기 오류 수정',[
+    '컷이 많은 큰 영상에서 미리보기가 깨지거나 멈추던 원인 수정: 모든 클립마다 디코더를 띄우던 것을, 지금 나오는 클립과 바로 다음 클립에만 띄우도록 변경 (메모리 폭주 방지)',
+    '이어지는 컷(자르기만 한 컷)은 재생 중이던 영상을 그대로 넘겨받아 탐색·멈칫 없이 넘어감',
+    '다른 장면의 옛 프레임이 번쩍이던 문제 수정: 지금 장면과 먼 프레임은 화면에 올리지 않고 직전 화면을 유지, 다음 컷은 5초 전부터 미리 준비',
+    '멈춘 상태에서 위치를 옮겼을 때 이전 장면이 남던 문제 수정',
+    '소리 클립이 같은 영상을 한 번 더 디코딩하던 낭비 제거, 재생 속도 값이 매 프레임 바뀌던 문제 수정, 재생 중 화질이 오르내리며 출렁이던 문제 수정'
+  ]],
   ['1.7.0','2026-11-29','AI 연결 (MCP 서버) — Claude가 직접 편집',[
     'Claude 같은 AI가 편집기를 직접 조작하는 MCP 서버(velo-mcp.js) 추가: 자막·클립 추가, 자르기·이동·삭제, 효과·마스크·키프레임·전환, 폴더, 스크린샷 확인까지 25개 도구',
     '편집기 위쪽 "🤖 AI 연결" 버튼으로 켜고 끔 (내 컴퓨터 127.0.0.1에서만 연결, 모든 AI 편집은 되돌리기 가능)',
