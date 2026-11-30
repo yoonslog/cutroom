@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "큰 영상·컷 많은 작품 미리보기 오류 수정"
+    "notes": "20GB 넘는 영상 컷 전환 개선 · 확대/축소 수정"
   }
 }

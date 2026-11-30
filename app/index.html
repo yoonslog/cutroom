@@ -470,7 +470,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.7.1';
+const VELO_VERSION='1.7.2';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -700,7 +700,7 @@ function evictMedia(){
   const byId2=new Map(P.clips.map(c=>[c.id,c]));
   const far=[];
   for(const[id,m]of els){const c=byId2.get(id);if(!c){far.push([1e9,id,m]);continue;}
-    const d=t<c.start?c.start-t:t>end(c)?t-end(c):0;if(d>(playing?3:8))far.push([d,id,m]);}
+    const d=t<c.start?c.start-t:t>end(c)?t-end(c):0;if(!m.keep&&d>(playing?1.5:8))far.push([d,id,m]);}
   far.sort((a,b)=>b[0]-a[0]);
   for(const[,id,m]of far){if(els.size<=6)break;
     try{m.dead=true;m.fc=null;m.el.pause();m.el.removeAttribute('src');m.el.load();m.el.remove();if(m.gain)m.gain.disconnect();if(m.hp)m.hp.disconnect();}catch(e){}els.delete(id);}
@@ -753,14 +753,15 @@ function sync(){
   const anySolo=P.solo&&AT.some(a=>P.solo[a]);
   // 미디어(디코더)는 꼭 필요한 클립에만 만든다: 지금 나오는 클립 + 트랙마다 바로 다음 클립 하나.
   // (모든 클립에 만들면 컷이 많은 큰 영상에서 디코더 수십 개가 떠서 메모리가 터지고 화면이 깨진다)
-  const nxt={},prv={};
-  for(const c of P.clips){if(!isMedia(c))continue;if(c.start>t){const n=nxt[c.tr];if(!n||c.start<n.start)nxt[c.tr]=c;}else{const p=prv[c.tr];if(!p||c.start>p.start)prv[c.tr]=c;}}
+  const up={},prv={},pre=new Set();
+  for(const c of P.clips){if(!isMedia(c))continue;if(c.start>t){if(c.start-t<6)(up[c.tr]=up[c.tr]||[]).push(c);}else{const p=prv[c.tr];if(!p||c.start>p.start)prv[c.tr]=c;}}
+  const contig=(p,c)=>p&&p.src===c.src&&p.speed===c.speed&&Math.abs(end(p)-c.start)<.01&&Math.abs(p.out-c.in)<.05;
+  for(const tr in up){const a=up[tr].sort((x,y)=>x.start-y.start);let p=prv[tr],n=0;   // 트랙마다 다음 두 컷까지 미리 준비(이어지는 컷은 넘겨받으므로 제외)
+    for(const c of a){if(!(contig(p,c)&&(p===prv[tr]?t<end(p):true))){pre.add(c.id);if(++n>=2)break;}p=c;}}
   for(const c of P.clips){
     if(!isMedia(c))continue;
-    const u=t-c.start,d=dur(c);let need=u>=0&&u<d;
-    if(!need&&nxt[c.tr]===c&&u>-6){const p=prv[c.tr];   // 이어지는 컷(같은 파일의 바로 다음 장면)은 넘겨받으므로 미리 만들지 않는다
-      need=!(p&&p.src===c.src&&p.speed===c.speed&&Math.abs(end(p)-c.start)<.01&&Math.abs(p.out-c.in)<.05&&t<end(p));}
-    const m=need?mediaFor(c):els.get(c.id);if(!m)continue;live.add(c.id);
+    const u=t-c.start,d=dur(c),need=(u>=0&&u<d)||pre.has(c.id);
+    const m=need?mediaFor(c):els.get(c.id);if(!m)continue;live.add(c.id);m.keep=need;
     const el=m.el,on=u>=0&&u<d&&!P.off[c.tr]&&!(anySolo&&c.kind==='audio'&&!P.solo[c.tr]);
     let vol=0;
     if(on&&!c.mute&&fwd){vol=val(c,'vol',u)/100*fadeK(u,d,c.afi||0,c.afo||0);if(c.duck)vol*=duckK(c);}
@@ -786,7 +787,7 @@ function sync(){
     }else{
       if(!el.paused)el.pause();setVol(m,0);m.want=null;
       if(c.kind==='video'&&holdsForNext(c)){const w=Math.max(c.in,c.out-.04);if(Math.abs(el.currentTime-w)>.05&&!el.seeking)el.currentTime=w;}
-      else{const si=c.start-t;if(fwd&&si>0&&si<5&&Math.abs(el.currentTime-c.in)>.05&&!el.seeking)el.currentTime=c.in;}   // 다음 컷은 5초 전부터 미리 찾아 둔다
+      else{const si=c.start-t;if(fwd&&si>0&&pre.has(c.id)&&Math.abs(el.currentTime-c.in)>.05&&!el.seeking)el.currentTime=c.in;}   // 다음 컷은 5초 전부터 미리 찾아 둔다
     }
   }
   for(const[id,m]of els)if(!live.has(id)&&!m.el.paused)m.el.pause();
@@ -1107,10 +1108,10 @@ function frameOf(c){
     else if(m.rv){
       // 멈춘 상태에서 위치를 옮기면 브라우저가 새 프레임을 알려 주지 않을 때가 있다 → 영상에서 직접 받아 온다(옛 장면이 남지 않게)
       if(ok&&el.paused&&m.want!=null&&Math.abs(el.currentTime-m.want)<=.05&&(m.ft==null||Math.abs(m.ft-el.currentTime)>.02))cacheFrame(m,el.currentTime);
-      if(m.ft!=null&&near(m.ft)){trackLast.set(c.tr,{m,ft:m.ft});return [m.fc,m.fw,m.fh,m.fq];}
+      if(m.ft!=null&&near(m.ft)){trackLast.set(c.tr,{m,ft:m.ft});m.shown=m.ft;return [m.fc,m.fw,m.fh,m.fq];}
       if(ok&&near(el.currentTime)&&m.ft==null){cacheFrame(m);if(m.ft!=null){trackLast.set(c.tr,{m,ft:m.ft});return [m.fc,m.fw,m.fh,m.fq];}}}
     else if(ok&&near(el.currentTime)){cacheFrame(m);return [el,el.videoWidth,el.videoHeight,1];}
-    waitingVid=true;
+    waitingVid=true;m.shown=null;
     // 아직 준비가 안 됐으면 이 트랙에 방금까지 나오던 화면을 그대로 둔다(옛 장면이 번쩍이지 않게)
     const tl=trackLast.get(c.tr);
     if(tl&&tl.m.fc&&tl.m.ft!=null&&(tl.m===m?true:Math.abs(tl.m.ft-tl.ft)<1))return [tl.m.fc,tl.m.fw,tl.m.fh,tl.m.fq];
@@ -1223,7 +1224,7 @@ function draw(){
     for(const id of selIds){const b=boxes.get(id);if(b&&!(b.w>=W*.97&&b.h>=H*.97&&id!==selId))ctx.strokeRect(b.x,b.y,b.w,b.h);}ctx.restore();
     const dk=W/(cv.clientWidth||W);
     {const hc=resizable();if(hc){const b=boxes.get(hc.id);if(b){ctx.save();ctx.setLineDash([]);ctx.lineWidth=1.5*dk;ctx.fillStyle='#fff';ctx.strokeStyle='#2fd5c5';
-      for(const[px,py]of [[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]]){const r=6*dk;ctx.fillRect(px-r,py-r,2*r,2*r);ctx.strokeRect(px-r,py-r,2*r,2*r);}ctx.restore();}}}
+      for(const[px,py]of handlePts(b)){const r=6*dk;ctx.fillRect(px-r,py-r,2*r,2*r);ctx.strokeRect(px-r,py-r,2*r,2*r);}ctx.restore();}}}
     if(guides.length){ctx.save();ctx.lineWidth=2*dk;ctx.setLineDash([]);
       for(const g of guides){ctx.strokeStyle=g.c;ctx.beginPath();if(g.v){ctx.moveTo(g.p,0);ctx.lineTo(g.p,H);}else{ctx.moveTo(0,g.p);ctx.lineTo(W,g.p);}ctx.stroke();}ctx.restore();}
     if(trackPick&&trackPick.box){const b=trackPick.box;ctx.save();ctx.fillStyle='rgba(255,210,90,.18)';ctx.strokeStyle='#ffd25a';ctx.lineWidth=2*dk;ctx.setLineDash([]);ctx.fillRect(b.x,b.y,b.w,b.h);ctx.strokeRect(b.x,b.y,b.w,b.h);ctx.restore();}
@@ -1350,6 +1351,10 @@ function clipLabel(c){
   if(c.kind==='text')return kf+(c.kara?'🎤 ':'')+(String(c.text).replace(/\n/g,' ')||'(빈 자막)');
   const s=S[c.src];return lk+kf+(c.kind==='audio'?'♪ ':'')+(s?s.name:'?')+(c.speed!==1?` · ${Math.round(c.speed*100)}%`:'');
 }
+let tlWinFns=[],tlWin=null,tlWinRaf=0;
+function tlPaintWin(force){const sc=$('tlScroll'),a=sc.scrollLeft,b=a+sc.clientWidth;
+  if(!force&&tlWin&&a-600>=tlWin[0]&&b+600<=tlWin[1])return;
+  tlWin=[a-1800,b+1800];for(const f of tlWinFns){try{f(tlWin[0],tlWin[1]);}catch(e){}}}
 let tlT=0;function tlSoon(){clearTimeout(tlT);tlT=setTimeout(()=>{if(cur)renderTimeline();},180);}
 function renderTimeline(){
   const inner=$('tlInner'),head=$('tlHead'),sc=$('tlScroll');
@@ -1357,9 +1362,13 @@ function renderTimeline(){
   const width=Math.max(sc.clientWidth,(total+Math.min(10,28/pps))*pps);inner.style.width=width+'px';
   const ruler=h('div','ruler');const rh=h('div');rh.style.height='35px';head.append(rh);
   const steps=[1/P.fps*5,.5,1,2,5,10,15,30,60,120,300,600,1200,1800,3600,7200];const step=steps.find(s=>s*pps>=110)||14400;
-  for(let i=0;i*step*pps<width;i++){const sx=i*step;
-    const k=h('div','tick');k.append(h('span',null,tcf4(sx)));k.style.left=(sx*pps)+'px';ruler.append(k);
-    for(let j=1;j<5;j++){const m2=h('div','tick mi');m2.style.left=((sx+step*j/5)*pps)+'px';ruler.append(m2);}}
+  /* 보이는 구간만 그린다: 긴 영상을 크게 확대해도 눈금·썸네일·파형이 끊기지 않고 느려지지 않는다 */
+  tlWinFns=[];
+  tlWinFns.push((L,R)=>{for(const x of [...ruler.querySelectorAll('.tick')])x.remove();const fr=document.createDocumentFragment(),sp=step*pps;
+    for(let i=Math.max(0,Math.floor(L/sp));i*sp<width&&i*sp<=R;i++){const sx=i*step;
+      const k=h('div','tick');k.append(h('span',null,tcf4(sx)));k.style.left=(sx*pps)+'px';fr.append(k);
+      for(let j=1;j<5;j++){const m2=h('div','tick mi');m2.style.left=((sx+step*j/5)*pps)+'px';fr.append(m2);}}
+    ruler.prepend(fr);});
   for(const m of P.marks||[]){const mk=h('div','mark');mk.style.left=(m.t*pps)+'px';mk.title=`마커 ${tcf4(m.t)} · 누르면 이동, 두 번 누르면 삭제`;
     mk.onpointerdown=e=>{e.stopPropagation();setPlaying(false);seek(m.t);};mk.ondblclick=e=>{e.stopPropagation();pushHistory();P.marks=P.marks.filter(x=>x!==m);renderTimeline();};ruler.append(mk);}
   ruler.onpointerdown=scrub;inner.append(ruler);
@@ -1401,7 +1410,7 @@ function renderTimeline(){
     const el=h('div','clip '+c.kind+(selIds.has(c.id)?' sel':''));el.dataset.id=c.id;
     el.style.left=(c.start*pps)+'px';el.style.width=Math.max(5,d*pps-1)+'px';
     el.append(h('div','hdr'));
-    if(c.kind==='audio'){if(s&&s.type==='audio')el.classList.add('music');const wv=waveCanvas(c,s,d);if(wv)el.append(wv);
+    if(c.kind==='audio'){if(s&&s.type==='audio')el.classList.add('music');{let wv=null;const x0=c.start*pps;tlWinFns.push((L,R)=>{const n=waveCanvas(c,s,d,L-x0,R-x0);if(n===wv)return;if(wv)wv.remove();wv=n;if(n)el.insertBefore(n,el.children[1]||null);});}
       if(typeof c.vol==='number'){const top=18,span=RH.A-4-top-3,vl=h('div','vline');vl.style.top=(top+(1-c.vol/200)*span)+'px';
         const tip=h('span','vtip',Math.round(c.vol)+'%');vl.append(tip);vl.title='위아래로 끌어서 볼륨 조절 (두 번 누르면 100%)';
         vl.onpointerdown=e=>{e.stopPropagation();if(e.button)return;e.preventDefault();pushHistory();const id=c.id,sy=e.clientY,o=c.vol;vl.classList.add('on');
@@ -1409,8 +1418,10 @@ function renderTimeline(){
           const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);vl.classList.remove('on');renderTimeline();refresh(true);};
           addEventListener('pointermove',mv);addEventListener('pointerup',up);};
         vl.ondblclick=e=>{e.stopPropagation();pushHistory();c.vol=100;renderTimeline();refresh(true);};el.append(vl);}}
-    else if(s&&(s.type==='video'||s.type==='image')&&(s.strip||s.thumb)){const st=h('div','strip'),hh2=RH.V-22,tw=Math.max(24,Math.round(hh2*16/9)),n=Math.min(200,Math.ceil(d*pps/tw));
-      for(let i=0;i<n;i++){const x=h('i');x.style.width=tw+'px';const tt=c.in+(i*tw/pps)*c.speed;x.style.backgroundImage=`url(${stripAt(s,tt)})`;st.append(x);}el.append(st);}
+    else if(s&&(s.type==='video'||s.type==='image')&&(s.strip||s.thumb)){const st=h('div','strip'),hh2=RH.V-22,tw=Math.max(24,Math.round(hh2*16/9)),n=Math.ceil(d*pps/tw),x0=c.start*pps;
+      tlWinFns.push((L,R)=>{const a=clamp(Math.floor((L-x0)/tw),0,n),b=clamp(Math.ceil((R-x0)/tw),0,n);st.textContent='';st.style.left=(a*tw)+'px';
+        for(let i=a;i<b;i++){const x=h('i');x.style.width=tw+'px';const tt=c.in+(i*tw/pps)*c.speed;x.style.backgroundImage=`url(${stripAt(s,tt)})`;st.append(x);}});
+      el.append(st);}
     else if(c.kind==='text'&&c.text){const pv=h('div','tpv');pv.style.cssText='position:absolute;left:4px;top:18px;right:4px;bottom:2px;font:11px/1.2 sans-serif;color:#ffffffaa;overflow:hidden;pointer-events:none;white-space:nowrap;text-overflow:ellipsis';
       pv.textContent=(c.text||'').replace(/\n/g,' ');el.append(pv);}
     if(c.tin){const x=h('div','tri');x.style.width=Math.min(d,c.tin.dur)*pps+'px';el.append(x);}
@@ -1465,6 +1476,7 @@ function renderTimeline(){
   const ph=h('div');ph.id='ph';inner.append(ph);{const hd=h('div','phh');hd.title='끌어서 이동 · 클립 시작/끝에서 잠시 멈춤 (Alt: 자유 이동)';hd.onpointerdown=e=>{e.preventDefault();e.stopPropagation();scrub(e);};ph.append(hd);}updPlayhead();
   if(!stripBusy)queueStrips();
   if(tlGuide!=null&&busy){const gl=h('div','tlguide');gl.style.left=(tlGuide*pps)+'px';inner.append(gl);}tlGuide=null;
+  tlPaintWin(true);
 }
 function afterSelect(){
   const c=byId(selId);
@@ -2491,12 +2503,16 @@ function renderTools(){const el=$('tools');el.textContent='';
 
 /* ================= 프로그램 모니터 조작 ================= */
 // 선택한 클립 하나의 모서리 네모를 끌어 크기를 바꾼다(글자는 글자 크기, 그 밖은 비율)
-function resizable(){if(playing||exporting||selIds.size!==1||tool==='T')return null;const c=byId(selId);if(!c||!isVis(c)||!boxes.has(c.id))return null;
-  const b=boxes.get(c.id);if(b.w>=W*.97&&b.h>=H*.97&&c.kind!=='text')return null;return c;}
+/* 선택한 것 가운데 화면에 보이는 클립이 하나면 그것(영상을 고르면 연결된 소리도 같이 선택되므로 개수로 판단하면 안 된다) */
+function oneVis(){let r=null;for(const id of selIds){const c=byId(id);if(c&&isVis(c)){if(r)return null;r=c;}}return r;}
+function resizable(){if(playing||exporting||tool==='T')return null;const c=oneVis();if(!c||!boxes.has(c.id)||(P.lock&&P.lock[c.tr]))return null;
+  return c;}
+function handlePts(b){const m=W*.008,cx=x=>clamp(x,m,W-m),cy=y=>clamp(y,m,H-m);   // 화면 밖으로 나간 모서리는 화면 안쪽에 붙여 보여 준다(크게 키운 뒤에도 다시 줄일 수 있게)
+  return [[cx(b.x),cy(b.y),0],[cx(b.x+b.w),cy(b.y),1],[cx(b.x),cy(b.y+b.h),1],[cx(b.x+b.w),cy(b.y+b.h),0]];}
 function cornerAt(x,y,kx){const c=resizable();if(!c)return null;const b=boxes.get(c.id),tol=11*kx;
-  for(const[px,py]of [[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]])if(Math.abs(x-px)<=tol&&Math.abs(y-py)<=tol)return {c,b,px,py};return null;}
+  for(const[px,py,k]of handlePts(b))if(Math.abs(x-px)<=tol&&Math.abs(y-py)<=tol)return {c,b,px,py,k};return null;}
 cv.addEventListener('pointermove',e=>{if(e.buttons||exporting)return;const r=cv.getBoundingClientRect(),kx=W/r.width;
-  const cn=cornerAt((e.clientX-r.left)*kx,(e.clientY-r.top)*(H/r.height),kx);cv.style.cursor=cn?'nwse-resize':'';});
+  const cn=cornerAt((e.clientX-r.left)*kx,(e.clientY-r.top)*(H/r.height),kx);cv.style.cursor=cn?(cn.k?'nesw-resize':'nwse-resize'):'';});
 cv.addEventListener('pointerdown',e=>{
   if(exporting||e.button)return;const r=cv.getBoundingClientRect(),kx=W/r.width,ky=H/r.height;
   const x=(e.clientX-r.left)*kx,y=(e.clientY-r.top)*ky;
@@ -2689,18 +2705,20 @@ async function buildPeaks(s){
     s.peaks=pk;s.peakRate=rate;}catch(e){s.noPeaks=true;}
 }
 const waveCache=new Map();
-function waveCanvas(c,s,d){
+function waveCanvas(c,s,d,L,R){
   if(!s||!s.peaks)return null;
-  const wkey=[s.id,s.peaks.length,c.in,c.speed,d.toFixed(3),pps,typeof c.vol==='number'?c.vol:'k',RH.A].join('|');
+  const full=Math.max(4,Math.round(d*pps));let a=0,b=full;
+  if(full>6000){a=clamp(Math.floor((L||0)/1000)*1000,0,full);b=clamp(Math.ceil((R==null?6000:R)/1000)*1000,a,full);if(b-a<4)return null;}
+  const wkey=[s.id,s.peaks.length,c.in,c.speed,d.toFixed(3),pps,typeof c.vol==='number'?c.vol:'k',RH.A,a,b].join('|');
   const old=waveCache.get(c.id);if(old&&old.key===wkey)return old.el;
-  const el=waveCanvas0(c,s,d);if(waveCache.size>400)waveCache.clear();waveCache.set(c.id,{key:wkey,el});return el;
+  const el=waveCanvas0(c,s,d,a,b-a);if(waveCache.size>400)waveCache.clear();waveCache.set(c.id,{key:wkey,el});return el;
 }
-function waveCanvas0(c,s,d){
-  const w=Math.max(4,Math.min(8000,Math.round(d*pps))),hh=RH.A-22,cv3=document.createElement('canvas');cv3.className='wv';
+function waveCanvas0(c,s,d,a,w){
+  const hh=RH.A-22,cv3=document.createElement('canvas');cv3.className='wv';cv3.style.left=a+'px';
   const dpr=Math.min(2,window.devicePixelRatio||1);cv3.width=Math.round(w*dpr);cv3.height=Math.round(hh*dpr);cv3.style.width=w+'px';cv3.style.height=hh+'px';
   const g=cv3.getContext('2d');g.scale(dpr,dpr);g.fillStyle=s.type==='audio'?'#7ec8ff':'#7ec8ff';
   const vol=(typeof c.vol==='number'?c.vol:100)/100;
-  for(let x=0;x<w;x++){const t0=c.in+(x/pps)*c.speed,t1=c.in+((x+1)/pps)*c.speed;let m=0;
+  for(let x=0;x<w;x++){const t0=c.in+((a+x)/pps)*c.speed,t1=c.in+((a+x+1)/pps)*c.speed;let m=0;
     for(let i=Math.floor(t0*s.peakRate);i<=Math.ceil(t1*s.peakRate)&&i<s.peaks.length;i++)if(s.peaks[i]>m)m=s.peaks[i];
     const y=Math.min(1,Math.sqrt(m)*vol)*(hh-2);g.fillRect(x,hh-y,1,y);}
   return cv3;
@@ -3846,7 +3864,10 @@ function speedDialog(){
 let toastT=null;
 function toast(msg){const e=$('toast');e.textContent=msg;e.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>e.style.display='none',4500);}
 const ZMIN=0.01,ZMAX=300,z2v=p=>Math.round(1000*Math.log(p/ZMIN)/Math.log(ZMAX/ZMIN)),v2z=v=>ZMIN*Math.pow(ZMAX/ZMIN,v/1000);
-function setZoom(v){const sc=$('tlScroll');pps=clamp(v,ZMIN,ZMAX);$('zoom').value=z2v(pps);renderTimeline();sc.scrollLeft=Math.max(0,t*pps-sc.clientWidth/2);}
+/* 확대·축소 기준점: 휠은 마우스 위치, 그 밖에는 재생 헤드(화면에 보일 때) 또는 화면 가운데 — 확대할 때 보던 곳이 엉뚱한 데로 튀지 않는다 */
+function setZoom(v,ax){const sc=$('tlScroll'),old=pps,ph=t*old-sc.scrollLeft;
+  if(ax==null)ax=(ph>=0&&ph<=sc.clientWidth)?ph:sc.clientWidth/2;
+  const at=(sc.scrollLeft+ax)/old;pps=clamp(v,ZMIN,ZMAX);$('zoom').value=z2v(pps);renderTimeline();sc.scrollLeft=Math.max(0,at*pps-ax);tlPaintWin(true);}
 function fitZoom(){const sc=$('tlScroll');pps=clamp((sc.clientWidth-30)/Math.max(total,4),ZMIN,ZMAX);$('zoom').value=z2v(pps);renderTimeline();sc.scrollLeft=0;}
 function fitCanvas(){const st=$('stage'),aw=st.clientWidth-16,ah=st.clientHeight-16;if(aw<=0||ah<=0)return;const k=Math.min(aw/W,ah/H);cv.style.width=Math.floor(W*k)+'px';cv.style.height=Math.floor(H*k)+'px';
   if(!exporting&&Math.abs(wantQ()-Q)>=.25){Q=wantQ();cv.width=oc.width=oc2.width=Math.round(W*Q);cv.height=oc.height=oc2.height=Math.round(H*Q);}}
@@ -3879,7 +3900,15 @@ addEventListener('keydown',e=>{
   e.preventDefault();
   try{ACT[id].fn();}catch(err){console.error(err);}
 });
-addEventListener('wheel',e=>{if(!(e.ctrlKey||e.metaKey))return;e.preventDefault();if(cur&&$('tl').contains(e.target))setZoom(pps*(e.deltaY<0?1.15:1/1.15));},{passive:false});
+addEventListener('wheel',e=>{if(!(e.ctrlKey||e.metaKey))return;e.preventDefault();if(!cur)return;
+  if($('tl').contains(e.target)){const sc=$('tlScroll'),r=sc.getBoundingClientRect();setZoom(pps*(e.deltaY<0?1.15:1/1.15),clamp(e.clientX-r.left,0,sc.clientWidth));}
+  else if($('stage').contains(e.target)&&!playing){   // 미리보기 위에서 Ctrl+휠: 선택한 클립 확대·축소
+    const c=oneVis();if(!c||(P.lock&&P.lock[c.tr]))return;const f=e.deltaY<0?1.05:1/1.05;
+    if(performance.now()-wzAt>800)pushHistory();wzAt=performance.now();
+    if(c.kind==='text')c.size=clamp(Math.round(c.size*f*10)/10,6,900);else setVal(c,'scale',clamp(Math.round(val(c,'scale',uOf(c))*f*10)/10,5,1000));
+    draw();clearTimeout(wzT);wzT=setTimeout(()=>renderPanels(),250);}},{passive:false});
+let wzAt=0,wzT=0;
+$('tlScroll').addEventListener('scroll',()=>{if(tlWinRaf)return;tlWinRaf=requestAnimationFrame(()=>{tlWinRaf=0;tlPaintWin(false);});},{passive:true});
 addEventListener('resize',()=>{if(cur){renderTimeline();fitCanvas();}});
 try{new ResizeObserver(()=>{if(cur)fitCanvas();}).observe($('stage'));}catch(e){}
 $('modal').addEventListener('pointerdown',e=>{if(e.target===$('modal')&&!exporting)closeModal();});
@@ -3917,6 +3946,14 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.7.2','2026-11-30','20GB 넘는 영상 컷 전환 개선 · 확대/축소 수정',[
+    '21.8GB(2시간) 영상으로 시험: 서로 다른 장면으로 건너뛰는 24컷 재생에서 멈춤 9회(최대 2.1초) → 2회(최대 0.2초), 다른 장면이 끼어드는 프레임 0',
+    '다음 두 컷까지 미리 준비하고, 준비해 둔 영상이 바로 지워졌다 다시 만들어지던 문제 수정',
+    '타임라인 확대·축소: 긴 영상을 확대하면 1초씩 멈추던 문제 수정(보이는 구간만 그림), 확대해도 썸네일·파형이 끝까지 표시됨',
+    '타임라인 확대 기준점 수정: Ctrl+휠은 마우스 위치 기준, 슬라이더는 재생 헤드(안 보이면 화면 가운데) 기준 — 보던 곳이 튀지 않음',
+    '미리보기 확대·축소: 영상 클립(소리가 연결된 클립)과 화면을 꽉 채운 클립에서 모서리 손잡이가 안 나오던 문제 수정, 화면보다 크게 키워도 손잡이가 화면 안쪽에 표시됨',
+    '미리보기 위에서 Ctrl+휠로 선택한 클립 확대·축소'
+  ]],
   ['1.7.1','2026-11-30','큰 영상·컷 많은 작품 미리보기 오류 수정',[
     '컷이 많은 큰 영상에서 미리보기가 깨지거나 멈추던 원인 수정: 모든 클립마다 디코더를 띄우던 것을, 지금 나오는 클립과 바로 다음 클립에만 띄우도록 변경 (메모리 폭주 방지)',
     '이어지는 컷(자르기만 한 컷)은 재생 중이던 영상을 그대로 넘겨받아 탐색·멈칫 없이 넘어감',
