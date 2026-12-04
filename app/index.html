@@ -470,7 +470,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.7.4';
+const VELO_VERSION='1.7.5';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -860,7 +860,7 @@ function animMod(type,p,k,st,W0){
   }
 }
 const LOOP_ANIMS=[['none','없음'],['float','둥실둥실'],['pulse','두근두근'],['bounce','통통 튀기'],['shake','부르르 떨기'],['wobble','갸웃갸웃'],['swing','시계추'],
-  ['blink','깜빡깜빡'],['spin','빙글빙글'],['wave','출렁출렁'],['zoom','커졌다 작아졌다'],['jitter','덜덜(글리치)']];
+  ['blink','깜빡깜빡'],['spin','빙글빙글'],['wave','출렁출렁'],['zoom','커졌다 작아졌다'],['jitter','덜덜(글리치)'],['bend','물결 (글자가 구부러짐)']];
 // 클립이 보이는 내내 되풀이되는 움직임. 주기(loopD)초마다 한 바퀴, 세기(loopS)% 로 크기를 바꾼다.
 function loopMod(c,u,k,st){
   const ty=c.loop;if(!ty||ty==='none')return;
@@ -876,6 +876,7 @@ function loopMod(c,u,k,st){
     case 'spin':st.rot+=ph*TAU;break;
     case 'wave':st.dy+=sn*16*k*S;st.dx+=Math.cos(ph*TAU*2)*7*k*S;st.rot+=Math.sin(ph*TAU)*.04*S;break;
     case 'zoom':st.sc*=1+sn*.12*S;break;
+    case 'bend':if(c.kind!=='text')st.dy+=sn*14*k*S;break;   // 글자는 drawTextLocal에서 글자마다 물결 모양으로 휘게 그린다
     case 'jitter':{const q=Math.floor(ph*14);const r1=Math.sin(q*91.7)*.5,r2=Math.cos(q*57.3)*.5;st.dx+=r1*10*k*S;st.dy+=r2*6*k*S;break;}
   }
 }
@@ -952,7 +953,10 @@ function drawTextLocal(g,c,u,k,W0){
   if(st.clip<1){const x0=bx-R-40*k,ww=bW+2*R+80*k;g.beginPath();g.rect(x0,by-R-300*k,ww*st.clip,bH+2*R+600*k);g.clip();}
   const N=Math.max(1,chars.filter(ch=>ch!=='\n').length);
   const showN=st.chars<1?Math.ceil(st.chars*N):N;
-  const whole=!sty&&st.per>=1&&showN>=N;
+  /* 물결: 글자 하나하나를 사인 곡선 위에 올리고 곡선 기울기만큼 돌려서, 글 전체가 물결처럼 휘어 흐르게 한다 */
+  const bendOn=c.loop==='bend',bS=(c.loopS==null?100:+c.loopS)/100,bPh=bendOn?(u/Math.max(.15,+c.loopD||1.2))*Math.PI*2:0,bWl=px*4.5,bAmp=px*.22*bS;
+  const bendAt=(cx,cy,fn)=>{const a=cx/bWl*Math.PI*2-bPh;g.save();g.translate(cx,cy+Math.sin(a)*bAmp);g.rotate(Math.atan(Math.cos(a)*bAmp*Math.PI*2/bWl));g.translate(-cx,-cy);fn();g.restore();};
+  const whole=!bendOn&&!sty&&st.per>=1&&showN>=N;
   const paint=(g,shK)=>{
   if(c.bg){const ga=g.globalAlpha;g.globalAlpha=ga*c.bgo/100;g.fillStyle=c.bgc;g.beginPath();
     if(g.roundRect)g.roundRect(bx,by,bW,bH,Math.min(bH/2,(c.bgr||0)*k));else g.rect(bx,by,bW,bH);g.fill();g.globalAlpha=ga;}
@@ -960,7 +964,8 @@ function drawTextLocal(g,c,u,k,W0){
     if(idx>=showN){idx++;continue;}let a=1,oy=0;
     if(st.per<1){const pi=clamp((st.per-(idx/N)*.6)/.4,0,1);if(pi<=0){idx++;continue;}a=pi;oy=(1-back(pi))*-40*k;}
     g.font=G.s?fontOf(G.s):base;
-    if(a<1){g.save();g.globalAlpha*=a;fn(G,l.x+G.x,l.y+oy);g.restore();}else fn(G,l.x+G.x,l.y+oy);idx++;}};
+    const go=()=>{if(a<1){g.save();g.globalAlpha*=a;fn(G,l.x+G.x,l.y+oy);g.restore();}else fn(G,l.x+G.x,l.y+oy);};
+    if(bendOn)bendAt(l.x+G.x+G.w/2,l.y,go);else go();idx++;}};
   let first=true;
   const shadowOn=()=>{if(c.sh&&first){g.shadowColor=rgba(c.shc,c.sho/100);g.shadowBlur=c.shb*k*shK;const a2=c.sha*Math.PI/180;
     g.shadowOffsetX=Math.cos(a2)*c.shd*k*shK;g.shadowOffsetY=Math.sin(a2)*c.shd*k*shK;}};
@@ -1394,6 +1399,7 @@ function tlPaintWin(force){const sc=$('tlScroll'),a=sc.scrollLeft,b=a+sc.clientW
 let tlT=0;function tlSoon(){clearTimeout(tlT);tlT=setTimeout(()=>{if(cur)renderTimeline();},180);}
 function renderTimeline(){
   const inner=$('tlInner'),head=$('tlHead'),sc=$('tlScroll');
+  const keepX=sc.scrollLeft,keepY=sc.scrollTop;   // 다시 그리는 동안 내용이 잠깐 비어 가로 위치가 처음(0)으로 돌아가던 문제 → 그리기 전 위치를 기억했다가 되돌린다
   inner.textContent='';head.textContent='';inner.className='t'+tool;
   const width=Math.max(sc.clientWidth,(total+Math.min(10,28/pps))*pps);inner.style.width=width+'px';
   const ruler=h('div','ruler');const rh=h('div');rh.style.height='35px';head.append(rh);
@@ -1512,6 +1518,7 @@ function renderTimeline(){
   const ph=h('div');ph.id='ph';inner.append(ph);{const hd=h('div','phh');hd.title='끌어서 이동 · 클립 시작/끝에서 잠시 멈춤 (Alt: 자유 이동)';hd.onpointerdown=e=>{e.preventDefault();e.stopPropagation();scrub(e);};ph.append(hd);}updPlayhead();
   if(!stripBusy)queueStrips();
   if(tlGuide!=null&&busy){const gl=h('div','tlguide');gl.style.left=(tlGuide*pps)+'px';inner.append(gl);}tlGuide=null;
+  if(sc.scrollLeft!==keepX)sc.scrollLeft=keepX;if(sc.scrollTop!==keepY)sc.scrollTop=keepY;
   tlPaintWin(true);
 }
 function afterSelect(){
@@ -3984,6 +3991,10 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.7.5','2026-12-04','타임라인이 처음으로 튀던 문제 수정 · 물결 글자 애니메이션',[
+    '확대한 상태에서 클립을 누르거나 길이를 늘리려 할 때 타임라인이 갑자기 맨 처음으로 돌아가던 문제 수정 (다시 그릴 때 가로 위치를 잃어버리던 오류)',
+    '반복 애니메이션에 "물결 (글자가 구부러짐)" 추가: 글자가 물결 모양으로 휘어 흐름, 반복 주기로 속도·반복 세기로 휘는 정도 조절'
+  ]],
   ['1.7.4','2026-12-04','영상 프레임 즉시 복사 (끼어드는 장면 수정 2차) · 재생 진단 페이지',[
     '영상 프레임을 화면에 그릴 때 나중으로 미뤄지던 복사를 그 자리에서 끝내도록 변경: 미뤄진 사이에 다음 장면이 대신 찍히는 현상을 시험으로 확인(424장 중 58장)했고, 즉시 복사로 없앰',
     '이 때문에 v1.7.3의 튀는 프레임 검사가 실제 화면과 다른 그림을 검사하던 문제도 함께 해결',

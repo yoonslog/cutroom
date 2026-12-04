@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.7.4",
+  "version": "1.7.5",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "영상 프레임 즉시 복사 (끼어드는 장면 수정 2차) · 재생 진단 페이지"
+    "notes": "타임라인이 처음으로 튀던 문제 수정 · 물결 글자 애니메이션"
   }
 }
