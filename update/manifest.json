@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.7.5",
+  "version": "1.8.0",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "타임라인이 처음으로 튀던 문제 수정 · 물결 글자 애니메이션"
+    "notes": "자동 자막 (음성 인식) · 여러 자막에 애니메이션 한 번에 적용"
   }
 }
