@@ -471,7 +471,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.8.0';
+const VELO_VERSION='1.8.1';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -3989,12 +3989,22 @@ async function checkUpdate(manual){
       updReady={v:m.version,notes:(m.data&&m.data.notes)||''};
       updBar(updReady.v,updReady.notes);
     }else if(manual)toast('최신 버전입니다 ('+window.NL_APPVERSION+').');
-  }catch(e){if(manual)toast('업데이트를 받지 못했습니다. 인터넷 연결을 확인해 주세요.');}
+  }catch(e){if(manual)toast('업데이트를 받지 못했습니다. 인터넷 연결을 확인해 주세요.');else if(!checkUpdate._r){checkUpdate._r=1;setTimeout(()=>{checkUpdate._r=0;checkUpdate();},60000);}}
   updBusy=false;
 }
-if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
+if(IS_APP){
+  let lastChk=Date.now();
+  const again=()=>{lastChk=Date.now();checkUpdate();};
+  setInterval(again,20*60*1000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastChk>5*60*1000)again();});
+  addEventListener('online',again);
+}
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.8.1','2026-12-04','업데이트가 바로 전달됨',[
+    '앱을 켤 때마다 최신 화면 코드를 홈페이지에서 바로 받아 실행: 새 버전이 나오면 앱을 다시 설치하거나 업데이트 확인을 누르지 않아도, 앱을 껐다 켜기만 하면 최신 기능이 적용됨 (인터넷이 없으면 마지막으로 받은 것 또는 설치된 것을 사용)',
+    '업데이트 확인을 3시간마다에서 20분마다로 줄이고, 창으로 돌아올 때·인터넷이 다시 연결될 때도 확인, 실패하면 1분 뒤 한 번 더 시도'
+  ]],
   ['1.8.0','2026-12-04','자동 자막 (음성 인식) · 여러 자막에 애니메이션 한 번에 적용',[
     '위쪽 "🎙 자동 자막": 영상·음성의 말소리를 인식해 자막 클립을 자동으로 만듦 (한국어·영어·일본어·중국어·자동 감지, 빠름/정확 선택, 한 줄 길이 선택)',
     '인식은 내 컴퓨터 안에서 실행되고 소리는 전송되지 않음. 처음 한 번만 인식 모델(약 150MB)을 내려받음',

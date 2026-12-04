@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "자동 자막 (음성 인식) · 여러 자막에 애니메이션 한 번에 적용"
+    "notes": "업데이트가 바로 전달됨 · 확인 주기 20분"
   }
 }

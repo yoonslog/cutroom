@@ -13,7 +13,14 @@ a='<script src="../fb-config.js"></script>\n<script>window.CUTROOM_WEB=true;</sc
 assert src.count(a)==1,'script tags changed'
 loader='''<script>
 (function(){
-  function run(){var s=document.createElement('script');s.textContent=document.getElementById('velo-main').textContent;document.body.appendChild(s);}
+  function ver(t){var m=/VELO_VERSION='([\\d.]+)'/.exec(t||'');return m?m[1].split('.').map(Number):[0];}
+  function newer(a,b){a=ver(a);b=ver(b);for(var i=0;i<4;i++){var x=a[i]||0,y=b[i]||0;if(x!==y)return x>y;}return false;}
+  function exec(t){var s=document.createElement('script');s.textContent=t;document.body.appendChild(s);}
+  function run(live){
+    var t=document.getElementById('velo-main').textContent;
+    if(live&&live.length>50000&&newer(live,t))t=live;
+    exec(t);
+  }
   try{
     if(!window.Neutralino){run();return;}
     Neutralino.init();window.__nlInit=1;
@@ -24,7 +31,16 @@ loader='''<script>
         if(!txt){try{txt=await Neutralino.filesystem.readFile(dir+'/velo-data.json.bak');}catch(e){}}
         if(txt){var o=JSON.parse(txt);for(var k in o){if(localStorage.getItem(k)==null)localStorage.setItem(k,o[k]);}}
       }catch(e){}
-      run();
+      var live=null,cf=window.VELO_DIR+'/velo-main-live.js';
+      try{
+        var ac=new AbortController();var to=setTimeout(function(){ac.abort();},3500);
+        var r=await fetch('https://yoonslog.github.io/cutroom/app/velo-main.js?t='+Date.now(),{cache:'no-store',signal:ac.signal});
+        clearTimeout(to);
+        if(r.ok){var tx=await r.text();if(tx.indexOf("VELO_VERSION='")>=0&&tx.length>50000){live=tx;try{await Neutralino.filesystem.createDirectory(window.VELO_DIR);}catch(e){}try{await Neutralino.filesystem.writeFile(cf,tx);}catch(e){}}}
+      }catch(e){}
+      if(!live){try{live=await Neutralino.filesystem.readFile(cf);}catch(e){}}
+      window.VELO_LIVE=!!live;
+      run(live);
     })();
   }catch(e){run();}
 })();
@@ -34,6 +50,7 @@ src=src.replace(a,'<script src="js/neutralino.js"></script>\n<script src="js/pee
 j=src.index('<script>\n',src.index(loader)+len(loader))
 src=src[:j]+'<script type="text/plain" id="velo-main">\n'+src[j+len('<script>\n'):]
 open(sys.argv[1],'w',encoding='utf-8').write(src)
+k=src.index('</script>',j);open('app/velo-main.js','w',encoding='utf-8').write(src[j+len('<script type="text/plain" id="velo-main">\n'):k])
 PY
 cp app/favicon.png app/logo.png $W/ex/resources/; cp app/logo.png $W/ex/resources/icons/appIcon.png
 cp fb-config.js $W/ex/resources/fb-config.js 2>/dev/null || true
