@@ -470,7 +470,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.7.2';
+const VELO_VERSION='1.7.3';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -690,7 +690,7 @@ function mediaFor(c){
     if(isV&&el.requestVideoFrameCallback){m.rv=true;const mm=m,cb=(now,meta)=>{if(mm.dead)return;
       // 지금 있어야 할 장면(want)에서 멀리 떨어진 프레임(디코더가 잘못 내보낸 옛 장면)은 화면에 올리지 않는다
       const mt=meta&&meta.mediaTime!=null?meta.mediaTime:el.currentTime;
-      if(mm.ft==null||mm.want==null||Math.abs(mt-mm.want)<=.5||(mm.rej&&now-mm.rej>1500)){mm.rej=0;cacheFrame(mm,mt);}else if(!mm.rej)mm.rej=now;
+      if(mm.ft==null||mm.want==null||Math.abs(mt-mm.want)<=.5||(mm.rej&&now-mm.rej>1500)){mm.rej=0;cacheFrame(mm,mt,!el.paused&&!el.seeking&&mm.ft!=null);}else if(!mm.rej)mm.rej=now;
       el.requestVideoFrameCallback(cb);};el.requestVideoFrameCallback(cb);}
   }
   return m;
@@ -703,7 +703,7 @@ function evictMedia(){
     const d=t<c.start?c.start-t:t>end(c)?t-end(c):0;if(!m.keep&&d>(playing?1.5:8))far.push([d,id,m]);}
   far.sort((a,b)=>b[0]-a[0]);
   for(const[,id,m]of far){if(els.size<=6)break;
-    try{m.dead=true;m.fc=null;m.el.pause();m.el.removeAttribute('src');m.el.load();m.el.remove();if(m.gain)m.gain.disconnect();if(m.hp)m.hp.disconnect();}catch(e){}els.delete(id);}
+    try{m.dead=true;m.fc=null;m.q=null;m.pool=null;m.el.pause();m.el.removeAttribute('src');m.el.load();m.el.remove();if(m.gain)m.gain.disconnect();if(m.hp)m.hp.disconnect();}catch(e){}els.delete(id);}
 }
 function dropMedia(){for(const[,m]of els){m.dead=true;m.el.pause();m.el.removeAttribute('src');m.el.remove();}els.clear();}
 const ROOMS={room:['작은 방',.7,3.2],hall:['콘서트홀',2.6,2.4],church:['성당',4.5,1.8],cave:['동굴',3.5,1.4],plate:['밝은 울림',1.4,4]};
@@ -1093,19 +1093,49 @@ function drawCounter(g,c,u,k,W0){
 function drawElem(g,c,u,k,W0){if(c.kind==='shape')return drawShapeLocal(g,c,u,k,W0);if(c.cnt&&c.cnt.on)return drawCounter(g,c,u,k,W0);return drawTextLocal(g,c,u,k,W0);}
 /* ================= 그리기: 합성 ================= */
 // 마지막으로 화면에 나온 영상 프레임을 보관한다. 영상이 잠깐 준비 안 된 순간에도 '방금 전 화면'이 나오므로 옛 장면이 번쩍이지 않는다.
-function cacheFrame(m,mt){
+/* ---- 튀는 프레임 거르기 ----
+   OBS 등으로 녹화한 HEVC(B프레임) 영상은 Windows 브라우저 디코더가 가끔 순서를 어겨 "조금 뒤 장면"을 한두 장 먼저 내보냈다가 되돌아온다.
+   재생 중에는 프레임을 두 장 늦게 보여 주면서, 바로 뒤 프레임이 직전 화면으로 되돌아가면 그 사이 프레임은 버린다. */
+const DG={frames:0,drop:0,back:0,cost:0,off:false};
+let sgc=null,sgx=null;const SGW=32,SGH=18,SGN=SGW*SGH;
+function frameSig(src){
+  if(!sgc){sgc=document.createElement('canvas');sgc.width=SGW;sgc.height=SGH;sgx=sgc.getContext('2d',{willReadFrequently:true});}
+  sgx.drawImage(src,0,0,SGW,SGH);const d=sgx.getImageData(0,0,SGW,SGH).data,o=new Uint8Array(SGN);
+  for(let i=0;i<SGN;i++)o[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;return o;}
+function sigD(a,b){let x=0;for(let i=0;i<SGN;i++)x+=Math.abs(a[i]-b[i]);return x/SGN;}
+function fcNew(m,cw,ch){const c=(m.pool&&m.pool.pop())||document.createElement('canvas');if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch;}return c;}
+function fcShow(m,p){if(m.fc&&m.fc!==p.cv){(m.pool=m.pool||[]).push(m.fc);if(m.pool.length>4)m.pool.shift();}
+  m.fc=p.cv;m.fg=null;m.ft=p.mt;m.fw=p.vw;m.fh=p.vh;m.fq=p.q;m.lsig=p.sig;}
+function pumpQ(m,flush){
+  const q=m.q;if(!q||!q.length)return;
+  if(flush){const p=q[q.length-1];for(let i=0;i<q.length-1;i++)(m.pool=m.pool||[]).push(q[i].cv);q.length=0;fcShow(m,p);return;}
+  while(q.length>=3){const p=q.shift();
+    if(m.lsig&&p.sig){const d0=sigD(m.lsig,p.sig);
+      if(d0>1.5&&Math.min(sigD(m.lsig,q[0].sig),sigD(m.lsig,q[1].sig))<d0*.45){DG.drop++;(m.pool=m.pool||[]).push(p.cv);continue;}}
+    fcShow(m,p);}
+}
+function cacheFrame(m,mt,queued){
   const el=m.el,vw=el.videoWidth,vh=el.videoHeight;if(!vw||el.readyState<2)return;const q=Math.min(1,1280/vw);
-  if(!m.fc){m.fc=document.createElement('canvas');m.fg=m.fc.getContext('2d');}
-  const cw=Math.round(vw*q),ch=Math.round(vh*q);if(m.fc.width!==cw||m.fc.height!==ch){m.fc.width=cw;m.fc.height=ch;}
-  try{m.fg.drawImage(el,0,0,cw,ch);m.ft=mt==null?el.currentTime:mt;m.fw=vw;m.fh=vh;m.fq=q;}catch(e){}
+  const cw=Math.round(vw*q),ch=Math.round(vh*q),cvn=fcNew(m,cw,ch);
+  try{cvn.getContext('2d').drawImage(el,0,0,cw,ch);}catch(e){(m.pool=m.pool||[]).push(cvn);return;}
+  const p={cv:cvn,mt:mt==null?el.currentTime:mt,vw,vh,q,sig:null};
+  if(queued&&!DG.off){
+    const a=performance.now();try{p.sig=frameSig(cvn);}catch(e){DG.off=true;}
+    DG.cost=DG.cost*.97+(performance.now()-a)*.03;DG.frames++;if(DG.frames>240&&DG.cost>6)DG.off=true;   // 너무 느린 컴퓨터에서는 끈다
+    if(m.lmt!=null&&p.mt<m.lmt-1e-4&&m.lmt-p.mt<.5)DG.back++;m.lmt=p.mt;
+    if(p.sig){(m.q=m.q||[]).push(p);m.qAt=a;pumpQ(m,false);return;}
+  }
+  if(m.q&&m.q.length){for(const x of m.q)(m.pool=m.pool||[]).push(x.cv);m.q.length=0;}
+  m.lmt=null;fcShow(m,p);m.lsig=null;
 }
 function frameOf(c){
   const s=S[c.src];if(!s||s.offline)return null;
   if(c.kind==='video'){const m=mediaFor(c);if(!m)return null;const el=m.el,ok=el.readyState>=2&&el.videoWidth&&!el.seeking;
     // 보관해 둔 프레임이 지금 나와야 할 장면에서 멀면(다른 장면) 절대 쓰지 않는다
     const near=x=>m.want==null||Math.abs(x-m.want)<=.75;
-    if(exporting){if(ok)return [el,el.videoWidth,el.videoHeight,1];}
+    if(exporting&&!m.rv){if(ok)return [el,el.videoWidth,el.videoHeight,1];}
     else if(m.rv){
+      if(m.q&&m.q.length&&(el.paused||performance.now()-m.qAt>90))pumpQ(m,true);   // 멈췄거나 새 프레임이 안 오면 기다리지 않고 바로 보여 준다
       // 멈춘 상태에서 위치를 옮기면 브라우저가 새 프레임을 알려 주지 않을 때가 있다 → 영상에서 직접 받아 온다(옛 장면이 남지 않게)
       if(ok&&el.paused&&m.want!=null&&Math.abs(el.currentTime-m.want)<=.05&&(m.ft==null||Math.abs(m.ft-el.currentTime)>.02))cacheFrame(m,el.currentTime);
       if(m.ft!=null&&near(m.ft)){trackLast.set(c.tr,{m,ft:m.ft});m.shown=m.ft;return [m.fc,m.fw,m.fh,m.fq];}
@@ -3908,6 +3938,8 @@ addEventListener('wheel',e=>{if(!(e.ctrlKey||e.metaKey))return;e.preventDefault(
     if(c.kind==='text')c.size=clamp(Math.round(c.size*f*10)/10,6,900);else setVal(c,'scale',clamp(Math.round(val(c,'scale',uOf(c))*f*10)/10,5,1000));
     draw();clearTimeout(wzT);wzT=setTimeout(()=>renderPanels(),250);}},{passive:false});
 let wzAt=0,wzT=0;
+addEventListener('keydown',e=>{if(e.ctrlKey&&e.altKey&&(e.key==='d'||e.key==='D'||e.key==='ㅇ')){e.preventDefault();
+  toast(`재생 진단 · 프레임 ${DG.frames} · 걸러낸 튀는 프레임 ${DG.drop} · 시간 역행 ${DG.back} · 검사 비용 ${DG.cost.toFixed(2)}ms${DG.off?' · 검사 꺼짐':''}`);}});
 $('tlScroll').addEventListener('scroll',()=>{if(tlWinRaf)return;tlWinRaf=requestAnimationFrame(()=>{tlWinRaf=0;tlPaintWin(false);});},{passive:true});
 addEventListener('resize',()=>{if(cur){renderTimeline();fitCanvas();}});
 try{new ResizeObserver(()=>{if(cur)fitCanvas();}).observe($('stage'));}catch(e){}
@@ -3946,6 +3978,12 @@ async function checkUpdate(manual){
 if(IS_APP)setInterval(()=>checkUpdate(),3*3600*1000);
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.7.3','2026-12-04','HEVC(OBS 녹화) 영상의 튀는 프레임 걸러내기',[
+    '원인: OBS로 녹화한 HEVC(B프레임) 영상을 Windows 브라우저 디코더가 가끔 순서를 어겨, 0.2초쯤 뒤 장면을 한두 장 먼저 내보냈다가 되돌아옴 (보내 주신 녹화에서 확인)',
+    '재생 중 프레임을 두 장 늦게 보여 주면서, 바로 뒤 프레임이 직전 화면으로 되돌아가면 그 사이에 끼어든 프레임을 버림 (보내 주신 화면으로 시험: 끼어든 프레임 6회 → 0회)',
+    '내보내기에도 같은 검사를 적용해 결과 영상에 튀는 프레임이 들어가지 않게 함',
+    'Ctrl+Alt+D: 재생 진단(걸러낸 프레임 수) 표시'
+  ]],
   ['1.7.2','2026-11-30','20GB 넘는 영상 컷 전환 개선 · 확대/축소 수정',[
     '21.8GB(2시간) 영상으로 시험: 서로 다른 장면으로 건너뛰는 24컷 재생에서 멈춤 9회(최대 2.1초) → 2회(최대 0.2초), 다른 장면이 끼어드는 프레임 0',
     '다음 두 컷까지 미리 준비하고, 준비해 둔 영상이 바로 지워졌다 다시 만들어지던 문제 수정',

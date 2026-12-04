@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "20GB 넘는 영상 컷 전환 개선 · 확대/축소 수정"
+    "notes": "HEVC(OBS 녹화) 영상의 튀는 프레임 걸러내기"
   }
 }
