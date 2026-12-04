@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8"><title>Velo 재생 진단</title>
+<style>body{font:15px/1.6 system-ui,'Malgun Gothic',sans-serif;background:#14161c;color:#e8eaf0;max-width:860px;margin:30px auto;padding:0 16px}button,label.b{background:#2fd5c5;color:#062;border:0;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer;margin:4px 6px 4px 0;display:inline-block;color:#04302b}pre{background:#0008;padding:12px;border-radius:8px;white-space:pre-wrap;user-select:all}video{width:420px;background:#000;border-radius:8px}</style>
+<h2>Velo 재생 진단</h2>
+<p>이 컴퓨터의 브라우저가 영상을 순서대로 내보내는지 검사합니다. 영상은 어디에도 전송되지 않습니다.</p>
+<button id="b1">① 시험 영상(HEVC) 검사</button><button id="b2">② 시험 영상(H.264) 검사</button>
+<label class="b">③ 내 영상 파일 검사 (20초)<input type="file" id="f" accept="video/*" hidden></label>
+<div><video id="v" muted playsinline></video></div><pre id="out">대기 중</pre>
+<script>
+const v=document.getElementById('v'),out=document.getElementById('out');
+const cv=document.createElement('canvas');cv.width=96;cv.height=54;const cx=cv.getContext('2d',{willReadFrequently:true});
+function sig(){cx.drawImage(v,0,0,96,54);const d=cx.getImageData(0,0,96,54).data,o=new Uint8Array(96*54);for(let i=0;i<o.length;i++)o[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;return o;}
+const dd=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=Math.abs(a[i]-b[i]);return s/a.length;};
+function code(){cx.drawImage(v,0,0,1200,120,0,0,10,1);const d=cx.getImageData(0,0,10,1).data;let n=0;for(let k=0;k<10;k++)if(d[k*4+1]>128)n|=1<<k;return n;}
+async function run(src,coded,secs,label){
+  out.textContent=label+' 검사 중…';v.src=src;await new Promise((r,j)=>{v.onloadeddata=r;v.onerror=()=>j(new Error('이 브라우저가 이 영상을 열지 못합니다 (코덱 미지원)'));});
+  const log=[];let stop=false;
+  const cb=(now,m)=>{if(stop)return;log.push({now,mt:m.mediaTime,pf:m.presentedFrames,n:coded?code():-1,s:coded?null:sig()});v.requestVideoFrameCallback(cb);};
+  v.requestVideoFrameCallback(cb);v.currentTime=0;await v.play();
+  await new Promise(r=>{v.onended=r;setTimeout(r,secs*1000);});stop=true;v.pause();
+  let back=0,mtBack=0,flash=0,mism=0,ex=[];
+  for(let i=1;i<log.length;i++){const a=log[i-1],b=log[i];
+    if(b.mt<a.mt-1e-4)mtBack++;
+    if(coded){if(b.n<a.n){back++;if(ex.length<8)ex.push(log.slice(Math.max(0,i-3),i+3).map(x=>x.n).join(','));}
+      if(Math.abs(b.n-Math.round(b.mt*60))>1)mism++;}
+    else if(i<log.length-2){const d0=dd(a.s,b.s);if(d0>1.5&&Math.min(dd(a.s,log[i+1].s),dd(a.s,log[i+2].s))<d0*.45){flash++;if(ex.length<8)ex.push(b.mt.toFixed(2)+'s');}}}
+  const res={test:label,ua:navigator.userAgent.replace(/^.*?(Chrome|Edg)\//,'$1/').slice(0,60),size:v.videoWidth+'x'+v.videoHeight,frames:log.length,seconds:+((log[log.length-1].now-log[0].now)/1000).toFixed(1),
+    out_of_order:coded?back:flash,mediaTime_backwards:mtBack,label_mismatch:coded?mism:'n/a',examples:ex};
+  window.__res=(window.__res||[]);window.__res.push(res);
+  out.textContent=window.__res.map(r=>JSON.stringify(r,null,1)).join('\n\n')+'\n\n'+(res.out_of_order?'⚠ 순서가 어긋난 프레임이 '+res.out_of_order+'번 나왔습니다. 이 결과를 그대로 복사해 보내 주세요.':'✓ 순서 어긋남 없음');
+  return res;}
+const go=(...a)=>run(...a).catch(e=>{out.textContent='오류: '+e.message;window.__err=e.message;});
+b1.onclick=()=>go('sample-hevc.mp4',true,12,'HEVC 시험 영상');b2.onclick=()=>go('sample-h264.mp4',true,12,'H.264 시험 영상');
+f.onchange=()=>{const x=f.files[0];if(x)go(URL.createObjectURL(x),false,20,x.name);};
+</script>
