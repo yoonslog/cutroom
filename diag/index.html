@@ -10,13 +10,22 @@ const v=document.getElementById('v'),out=document.getElementById('out');
 const cv=document.createElement('canvas');cv.width=96;cv.height=54;const cx=cv.getContext('2d',{willReadFrequently:true});
 function sig(){cx.drawImage(v,0,0,96,54);const d=cx.getImageData(0,0,96,54).data,o=new Uint8Array(96*54);for(let i=0;i<o.length;i++)o[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;return o;}
 const dd=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=Math.abs(a[i]-b[i]);return s/a.length;};
+const G=[];for(let i=0;i<8;i++){const g=document.createElement('canvas');g.width=1280;g.height=720;G.push(g);}let gi=0;
+function codeOf(src,sw){cx.drawImage(src,0,0,sw*1200/1920,sw*120/1920,0,0,10,1);const d=cx.getImageData(0,0,10,1).data;let n=0;for(let k=0;k<10;k++)if(d[k*4+1]>128)n|=1<<k;return n;}
+function sigOf(src){cx.drawImage(src,0,0,96,54);const d=cx.getImageData(0,0,96,54).data,o=new Uint8Array(96*54);for(let i=0;i<o.length;i++)o[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;return o;}
 function code(){cx.drawImage(v,0,0,1200,120,0,0,10,1);const d=cx.getImageData(0,0,10,1).data;let n=0;for(let k=0;k<10;k++)if(d[k*4+1]>128)n|=1<<k;return n;}
 async function run(src,coded,secs,label){
   out.textContent=label+' 검사 중…';v.src=src;await new Promise((r,j)=>{v.onloadeddata=r;v.onerror=()=>j(new Error('이 브라우저가 이 영상을 열지 못합니다 (코덱 미지원)'));});
   const log=[];let stop=false;
-  const cb=(now,m)=>{if(stop)return;log.push({now,mt:m.mediaTime,pf:m.presentedFrames,n:coded?code():-1,s:coded?null:sig()});v.requestVideoFrameCallback(cb);};
+  let late=0,lateN=0,lex=[];
+  const cb=(now,m)=>{if(stop)return;const e={now,mt:m.mediaTime,pf:m.presentedFrames,n:coded?code():-1,s:coded?null:sig()};log.push(e);
+    /* 편집기와 같은 방식: GPU 캔버스에 그려 두고(복사가 미뤄짐) 조금 뒤에 내용을 확인 */
+    const g=G[gi++%8];g.getContext('2d').drawImage(v,0,0,1280,720);
+    requestAnimationFrame(()=>setTimeout(()=>{lateN++;if(coded){const n2=codeOf(g,1280);if(n2!==e.n){late++;if(lex.length<8)lex.push(e.n+'→'+n2);}}
+      else{if(dd(e.s,sigOf(g))>3){late++;if(lex.length<8)lex.push(e.mt.toFixed(2)+'s');}}},30));
+    v.requestVideoFrameCallback(cb);};
   v.requestVideoFrameCallback(cb);v.currentTime=0;await v.play();
-  await new Promise(r=>{v.onended=r;setTimeout(r,secs*1000);});stop=true;v.pause();
+  await new Promise(r=>{v.onended=r;setTimeout(r,secs*1000);});stop=true;v.pause();await new Promise(r=>setTimeout(r,300));
   let back=0,mtBack=0,flash=0,mism=0,ex=[];
   for(let i=1;i<log.length;i++){const a=log[i-1],b=log[i];
     if(b.mt<a.mt-1e-4)mtBack++;
@@ -24,9 +33,9 @@ async function run(src,coded,secs,label){
       if(Math.abs(b.n-Math.round(b.mt*60))>1)mism++;}
     else if(i<log.length-2){const d0=dd(a.s,b.s);if(d0>1.5&&Math.min(dd(a.s,log[i+1].s),dd(a.s,log[i+2].s))<d0*.45){flash++;if(ex.length<8)ex.push(b.mt.toFixed(2)+'s');}}}
   const res={test:label,ua:navigator.userAgent.replace(/^.*?(Chrome|Edg)\//,'$1/').slice(0,60),size:v.videoWidth+'x'+v.videoHeight,frames:log.length,seconds:+((log[log.length-1].now-log[0].now)/1000).toFixed(1),
-    out_of_order:coded?back:flash,mediaTime_backwards:mtBack,label_mismatch:coded?mism:'n/a',examples:ex};
+    out_of_order:coded?back:flash,delayed_copy_wrong:late,delayed_copy_checked:lateN,delayed_examples:lex,mediaTime_backwards:mtBack,label_mismatch:coded?mism:'n/a',examples:ex};
   window.__res=(window.__res||[]);window.__res.push(res);
-  out.textContent=window.__res.map(r=>JSON.stringify(r,null,1)).join('\n\n')+'\n\n'+(res.out_of_order?'⚠ 순서가 어긋난 프레임이 '+res.out_of_order+'번 나왔습니다. 이 결과를 그대로 복사해 보내 주세요.':'✓ 순서 어긋남 없음');
+  out.textContent=window.__res.map(r=>JSON.stringify(r,null,1)).join('\n\n')+'\n\n'+((res.out_of_order||res.delayed_copy_wrong)?'⚠ 문제가 감지됐습니다 (순서 어긋남 '+res.out_of_order+' · 늦은 복사 오류 '+res.delayed_copy_wrong+'). 이 결과를 그대로 복사해 보내 주세요.':'✓ 문제 없음 — 이 결과도 복사해 보내 주시면 도움이 됩니다.');
   return res;}
 const go=(...a)=>run(...a).catch(e=>{out.textContent='오류: '+e.message;window.__err=e.message;});
 b1.onclick=()=>go('sample-hevc.mp4',true,12,'HEVC 시험 영상');b2.onclick=()=>go('sample-h264.mp4',true,12,'H.264 시험 영상');

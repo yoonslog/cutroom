@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.7.3",
+  "version": "1.7.4",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "HEVC(OBS 녹화) 영상의 튀는 프레임 걸러내기"
+    "notes": "영상 프레임 즉시 복사 (끼어드는 장면 수정 2차) · 재생 진단 페이지"
   }
 }
