@@ -471,7 +471,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.8.1';
+const VELO_VERSION='1.8.2';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -4001,6 +4001,10 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.8.2','2026-12-10','인식 모델 내려받기 빨라짐',[
+    '자동 자막의 인식 모델을 한 줄로 받던 것을 8갈래로 나눠 동시에 받도록 변경 (회선 속도를 더 많이 쓰고, 끊긴 조각은 그 조각만 다시 받음). 받은 모델은 저장되어 다음부터는 받지 않음',
+    '나눠 받기가 안 되는 환경에서는 예전처럼 한 줄로 받음'
+  ]],
   ['1.8.1','2026-12-04','업데이트가 바로 전달됨',[
     '앱을 켤 때마다 최신 화면 코드를 홈페이지에서 바로 받아 실행: 새 버전이 나오면 앱을 다시 설치하거나 업데이트 확인을 누르지 않아도, 앱을 껐다 켜기만 하면 최신 기능이 적용됨 (인터넷이 없으면 마지막으로 받은 것 또는 설치된 것을 사용)',
     '업데이트 확인을 3시간마다에서 20분마다로 줄이고, 창으로 돌아올 때·인터넷이 다시 연결될 때도 확인, 실패하면 1분 뒤 한 번 더 시도'
@@ -4499,8 +4503,31 @@ async function audioRange(src,t0,t1,onProg,alive){
 }
 const ASR_SRC=`import {pipeline} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 let asr=null,key='';
+async function fast(url,N){
+  const c=await caches.open('transformers-cache');
+  if(await c.match(url))return;
+  const r0=await fetch(url,{headers:{Range:'bytes=0-0'}});
+  const cr=r0.headers.get('content-range');const tot=cr?+cr.split('/')[1]:0;
+  if(r0.status!==206||!tot||tot<4e6)return;
+  const sz=Math.ceil(tot/16/1048576)*1048576,n=Math.ceil(tot/sz),parts=new Array(n),got=new Array(n).fill(0);let next=0,fail=0;
+  const rep=()=>self.postMessage({type:'dl',file:url.split('/').pop(),loaded:got.reduce((a,b)=>a+b,0),total:tot});
+  async function w(){while(next<n&&!fail){const i=next++;const a=i*sz,b=Math.min(tot,a+sz)-1;let ok=0;
+    for(let t=0;t<3&&!ok;t++){try{const r=await fetch(url,{headers:{Range:'bytes='+a+'-'+b}});if(r.status!==206)throw 0;
+      const rd=r.body.getReader(),ch=[];got[i]=0;for(;;){const x=await rd.read();if(x.done)break;ch.push(x.value);got[i]+=x.value.length;rep();}
+      parts[i]=new Blob(ch);if(parts[i].size!==b-a+1)throw 0;ok=1;}catch(e){got[i]=0;}}
+    if(!ok)fail=1;}}
+  await Promise.all(Array.from({length:N},w));
+  if(fail)return;
+  await c.put(url,new Response(new Blob(parts),{headers:{'content-length':String(tot),'content-type':'application/octet-stream'}}));
+}
+async function prefetch(model,dev){
+  const suf={fp32:'',q8:'_quantized',q4:'_q4'};
+  const fs=dev==='webgpu'?['encoder_model'+suf.fp32,'decoder_model_merged'+suf.q4]:['encoder_model'+suf.q8,'decoder_model_merged'+suf.q8];
+  for(const f of fs){try{await fast('https://huggingface.co/'+model+'/resolve/main/onnx/'+f+'.onnx',8);}catch(e){}}
+}
 self.onmessage=async e=>{const m=e.data;try{
   if(m.type==='load'){const k=m.model+'|'+m.device;if(key!==k){asr=null;
+      await prefetch(m.model,m.device);
       asr=await pipeline('automatic-speech-recognition',m.model,{device:m.device,dtype:m.device==='webgpu'?{encoder_model:'fp32',decoder_model_merged:'q4'}:'q8',
         progress_callback:p=>{if(p.status==='progress')self.postMessage({type:'dl',file:p.file,loaded:p.loaded,total:p.total});}});key=k;}
     self.postMessage({type:'ready'});}

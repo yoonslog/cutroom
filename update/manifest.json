@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "업데이트가 바로 전달됨 · 확인 주기 20분"
+    "notes": "인식 모델 내려받기 빨라짐"
   }
 }
