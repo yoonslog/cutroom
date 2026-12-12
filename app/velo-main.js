@@ -12,7 +12,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.9.0';
+const VELO_VERSION='1.9.1';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -3066,17 +3066,27 @@ function openExport(){
     const r1=row('해상도',rs),r2=row('프레임 속도',fr),r3=row('비트레이트(Mbps)',br),hint=h('p','hint');
     b.append(row('형식',fs),r1,r2,r3,hint);
     const upd=()=>{const k=fs.value,au=k==='wav'||k==='m4a';r1.hidden=r2.hidden=r3.hidden=au;
-      hint.textContent=`길이 ${tcf(total)}. `+(k==='fast'?'재생하지 않고 프레임을 바로 계산해서 만듭니다. 컴퓨터 성능에 따라 영상 길이보다 훨씬 빨리 끝나고, 다른 창을 봐도 계속 진행됩니다.'
+      hint.textContent=`길이 ${tcf(total)}. `+(k==='fast'?'내보내기를 누르면 저장할 파일을 먼저 고르고, 만들어지는 대로 그 파일에 바로 씁니다. 재생하지 않고 프레임을 바로 계산하며, 다른 창을 봐도 계속 진행됩니다.'
         :au?'소리만 섞어서 파일로 만듭니다. 몇 분짜리도 몇 초면 끝납니다.':'처음부터 끝까지 한 번 재생하며 녹화하므로 영상 길이만큼 시간이 걸립니다. 끝날 때까지 이 창을 화면에 띄워 두세요.');};
     fs.onchange=upd;upd();
     const a=h('div','acts'),c=h('button',null,'취소'),go=h('button','primary','내보내기');
     c.onclick=closeModal;go.onclick=async()=>{const k=fs.value;lsSet('velo.expKind',k);
       const bps=clamp(parseFloat(br.value)||8,1,80)*1e6;
-      if(k==='wav'||k==='m4a'){go.disabled=true;const caps=await fastCaps(W,H,P.fps,bps);
-        if(k==='m4a'&&!caps.aac){toast('이 컴퓨터는 M4A(AAC) 만들기를 지원하지 않습니다. WAV로 내보냅니다.');fastExport('wav',bps,caps);}else fastExport(k,bps,caps);return;}
+      const nm=(cur&&cur.name||'내 영상').replace(/[\\/:*?"<>|]/g,'_');
+      if(k==='wav'||k==='m4a'){go.disabled=true;
+        const sink=await pickSink(nm,k,k==='wav'?'audio/wav':'audio/mp4');if(!sink){go.disabled=false;return;}   // 저장할 파일을 먼저 정한다(취소하면 내보내지 않음)
+        const caps=await fastCaps(W,H,P.fps,bps);
+        if(k==='m4a'&&!caps.aac&&!caps.opus){if(!sink.mem)await sink.abort();toast('이 컴퓨터는 M4A 만들기를 지원하지 않습니다. WAV를 골라 주세요.');go.disabled=false;return;}
+        fastExport(k,bps,caps,sink);return;}
+      let sink=null;
+      if(k==='fast'){go.disabled=true;sink=await pickSink(nm,'mp4','video/mp4');if(!sink){go.disabled=false;return;}}
       const[w,hh]=rs.value.split('x').map(Number);W=w;H=hh;expQ=true;applySize();P.fps=+fr.value;
-      if(k==='fast'){go.disabled=true;const caps=await fastCaps(W,H,P.fps,bps);
-        if(caps.video){fastExport('mp4',bps,caps);return;}
+      if(k==='fast'){const caps=await fastCaps(W,H,P.fps,bps);
+        if(caps.video){
+          // 그래픽 카드 인코더는 파일에 바로 쓰는 도중 실패하면 되돌릴 수 없으므로, 짧게 한 번 돌려 보고 정한다
+          if(caps.hw&&!(await encProbe(caps.hw.cfg))){caps.hw=null;caps.video=caps.sw;}
+          if(caps.video){fastExport('mp4',bps,caps,sink);return;}}
+        if(!sink.mem)await sink.abort();
         if(!fm.length){expQ=false;applySize();toast('이 컴퓨터는 빠른 내보내기를 지원하지 않습니다.');closeModal();return;}
         toast('이 컴퓨터는 빠른 내보내기를 지원하지 않아 실시간 녹화로 내보냅니다.');startExport(fm[0],bps);return;}
       startExport(fm[+k.slice(1)],bps);};a.append(c,go);b.append(a);
@@ -3110,16 +3120,18 @@ function cancelExport(){expCancel=true;setPlaying(false);exporting=false;expQ=fa
   try{if(rec&&rec.state!=='inactive')rec.stop();else closeModal();}catch(e){closeModal();}}
 function showResult(){
   modal(b=>{
-    const au=expMime.ext==='wav'||expMime.ext==='m4a';
-    b.append(h('h3',null,'내보내기 완료'));const v=h(au?'audio':'video');v.controls=true;v.src=expUrl;if(au)v.style.width='100%';b.append(v);
+    const au=expMime.ext==='wav'||expMime.ext==='m4a',sz=expMime.size!=null?expMime.size:expBlob.size;
+    b.append(h('h3',null,expMime.saved?'저장했습니다':'내보내기 완료'));
+    let v=null;if(expUrl){v=h(au?'audio':'video');v.controls=true;v.src=expUrl;if(au)v.style.width='100%';b.append(v);}
     const name=h('input');name.type='text';name.value=cur?cur.name:'내 영상';
-    b.append(row('파일 이름',name,h('span','val','.'+expMime.ext)));
-    b.append(h('p','hint num',`${(expBlob.size/1048576).toFixed(1)} MB · ${au?'소리만':W+'×'+H} · ${tcf(total)}`+(expMime.fast?` · 만드는 데 ${expMime.took<90?expMime.took.toFixed(1)+'초':Math.round(expMime.took/60)+'분'} (실시간의 ${(total/Math.max(.1,expMime.took)).toFixed(1)}배 속도)`:'')));
+    if(expMime.saved)b.append(h('p','hint','고른 파일에 바로 저장했습니다: '+expMime.saved));
+    else b.append(row('파일 이름',name,h('span','val','.'+expMime.ext)));
+    b.append(h('p','hint num',`${(sz/1048576).toFixed(1)} MB · ${au?'소리만':W+'×'+H} · ${tcf(total)}`+(expMime.fast?` · 만드는 데 ${expMime.took<90?expMime.took.toFixed(1)+'초':Math.round(expMime.took/60)+'분'} (실시간의 ${(total/Math.max(.1,expMime.took)).toFixed(1)}배 속도)`:'')));
+    if(expMime.diag&&expMime.diag.enc){const d=expMime.diag;b.append(h('p','hint',`인코더: ${d.enc} · 영상 읽기: `+[d.wc?'직접 디코딩':'',d.mb?'Mediabunny':'',d.el?'느린 방식(프레임마다 찾기)':''].filter(Boolean).join(', ')));}
     if(expMime.silent)b.append(h('p','hint','소리를 읽지 못한 클립이 있어 그 부분은 소리 없이 만들어졌습니다. 형식에서 "실시간 녹화"를 고르면 들어갑니다.'));
-    const a=h('div','acts'),c=h('button',null,'닫기'),s=h('button','primary','파일 저장');
-    c.onclick=()=>{v.pause();closeModal();};
-    s.onclick=async()=>{s.disabled=true;await saveBlob(expBlob,(name.value.trim()||'내 영상')+'.'+expMime.ext);s.disabled=false;};
-    a.append(c,s);b.append(a);
+    const a=h('div','acts'),c=h('button',expMime.saved?'primary':null,'닫기');c.onclick=()=>{if(v)v.pause();closeModal();};a.append(c);
+    if(!expMime.saved){const s=h('button','primary','파일 저장');s.onclick=async()=>{s.disabled=true;await saveBlob(expBlob,(name.value.trim()||'내 영상')+'.'+expMime.ext);s.disabled=false;};a.append(s);}
+    b.append(a);
   });
 }
 async function saveBlob(blob,filename){
@@ -3199,6 +3211,7 @@ async function mp4Video(file){
     {const nc=moov.getUint32((stco||co64).s+4),ne=moov.getUint32(stsc.s+4);let i=0,e=0;
       for(let c=0;c<nc&&i<n;c++){while(e+1<ne&&moov.getUint32(stsc.s+8+(e+1)*12)<=c+1)e++;const per=moov.getUint32(stsc.s+12+e*12);
         let o=stco?moov.getUint32(stco.s+8+c*4):Number(moov.getBigUint64(co64.s+8+c*8));for(let j=0;j<per&&i<n;j++){off[i]=o;o+=size[i];i++;}}}
+    if(!n)throw new Error('fragmented');
     const cfg={codec,codedWidth:w,codedHeight:hh};if(desc)cfg.description=desc;
     const sup=await VideoDecoder.isConfigSupported(cfg).catch(()=>null);if(!sup||!sup.supported)throw new Error('decoder '+codec);
     const tk={cfg,n,size,off,dts,pts,key,w,h:hh};mp4VCache.set(file,tk);return tk;
@@ -3245,13 +3258,67 @@ function elReader(s){
       return el.videoWidth?{src:el,w:el.videoWidth,h:el.videoHeight}:null;},
     close(){try{el.removeAttribute('src');el.load();}catch(e){}}};
 }
+/* MKV·WebM·조각난(fragmented) MP4·회전된 휴대폰 영상은 Mediabunny(MPL-2.0)로 읽는다. 필요할 때만 내려받는다. */
+let mbP=null;
+function loadMB(){if(window.MB)return Promise.resolve();return mbP||(mbP=loadScript(IS_APP?'https://yoonslog.github.io/cutroom/app/mb.min.js':'mb.min.js').catch(e=>{mbP=null;throw e;}));}
+const mbInputs=new Map();
+async function mbInput(s){let x=mbInputs.get(s.id);if(x)return x;await loadMB();const file=await srcFile(s);
+  const input=new MB.Input({source:new MB.BlobSource(file),formats:[MB.MP4,MB.QTFF,MB.MATROSKA,MB.WEBM]});x={input,vt:await input.getPrimaryVideoTrack(),at:await input.getPrimaryAudioTrack()};mbInputs.set(s.id,x);return x;}
+async function mbReader(s,startT,endT){
+  const x=await mbInput(s);if(!x.vt||!(await x.vt.canDecode()))throw new Error('mb video');
+  const first=await x.vt.getFirstTimestamp().catch(()=>0)||0;   // 영상 요소의 시간은 0부터 시작하므로 파일의 첫 시각만큼 맞춘다
+  const it=new MB.VideoSampleSink(x.vt).samples(Math.max(0,startT+first-.001),endT+first+1);
+  let cur=null,nxt=null,done=false,vf=null,rc=null;
+  const show=()=>{if(!cur)return null;if(!vf){vf=cur.toVideoFrame();
+      if(cur.rotation){rc=rc||document.createElement('canvas');const w=cur.displayWidth,hh=cur.displayHeight;if(rc.width!==w||rc.height!==hh){rc.width=w;rc.height=hh;}
+        const g=rc.getContext('2d');g.save();g.translate(w/2,hh/2);g.rotate(cur.rotation*Math.PI/180);g.drawImage(vf,-vf.displayWidth/2,-vf.displayHeight/2);g.restore();}}
+    return {src:cur.rotation?rc:vf,w:cur.displayWidth,h:cur.displayHeight};};
+  const drop=()=>{if(vf){try{vf.close();}catch(e){}vf=null;}if(cur){try{cur.close();}catch(e){}cur=null;}};
+  return {mb:true,async at(T){T+=first;
+      if(!cur&&!done){const r=await it.next();if(r.done)done=true;else cur=r.value;}
+      while(!done){if(!nxt){const r=await it.next();if(r.done){done=true;break;}nxt=r.value;}
+        if(nxt.timestamp<=T+5e-4){drop();cur=nxt;nxt=null;}else break;}
+      return show();},
+    close(){drop();if(nxt){try{nxt.close();}catch(e){}nxt=null;}try{it.return();}catch(e){}}};
+}
+async function mbPcm(s,t0,t1){
+  const x=await mbInput(s);if(!x.at||!(await x.at.canDecode()))return null;
+  const first=await x.at.getFirstTimestamp().catch(()=>0)||0;let sr=0,chs=null;
+  for await(const a of new MB.AudioSampleSink(x.at).samples(Math.max(0,t0+first),t1+first+.05)){try{
+    if(!chs){sr=a.sampleRate;const len=Math.ceil((t1-t0)*sr)+2;chs=[];for(let c=0;c<Math.min(2,a.numberOfChannels);c++)chs.push(new Float32Array(len));}
+    const nf=a.numberOfFrames,base=Math.round((a.timestamp-first-t0)*sr),tmp=new Float32Array(nf);
+    for(let c=0;c<chs.length;c++){a.copyTo(tmp,{planeIndex:c,format:'f32-planar'});const o=chs[c],i0=Math.max(0,-base),i1=Math.min(nf,o.length-base);if(i1>i0)o.set(tmp.subarray(i0,i1),base+i0);}
+  }finally{a.close();}}
+  return chs?{sr,chs,t0}:null;
+}
+/* 내보낼 파일을 먼저 정하고, 만들어지는 대로 그 파일에 바로 쓴다(끝난 뒤 다시 복사하지 않는다) */
+async function pickSink(name,ext,mime){
+  const fname=name+'.'+ext;
+  if(window.showSaveFilePicker){
+    try{const hd=await window.showSaveFilePicker({suggestedName:fname,types:[{description:ext.toUpperCase()+' 파일',accept:{[mime]:['.'+ext]}}]});
+      const w=await hd.createWritable();let chain=Promise.resolve(),err=null;
+      return {seq:false,label:hd.name,write(d,pos){const c=d.slice();chain=chain.then(()=>err?0:w.write({type:'write',position:pos,data:c})).catch(e=>{err=err||e;});},
+        wait:()=>chain,async done(){await chain;if(err)throw err;await w.close();try{return await hd.getFile();}catch(e){return null;}},async abort(){try{await chain;}catch(e){}try{await w.abort();}catch(e){}}};
+    }catch(e){if(e&&e.name==='AbortError')return null;}
+  }
+  if(window.Neutralino&&Neutralino.os){
+    let p=null;try{p=await Neutralino.os.showSaveDialog('저장할 위치',{defaultPath:fname,filters:[{name:ext.toUpperCase(),extensions:[ext]}]});}catch(e){p=null;}
+    if(!p)return null;if(!p.toLowerCase().endsWith('.'+ext))p+='.'+ext;
+    await Neutralino.filesystem.writeBinaryFile(p,new ArrayBuffer(0));let chain=Promise.resolve(),err=null,size=0;
+    return {seq:true,label:p,write(d,pos){if(pos!==size){err=err||new Error('순서가 어긋난 쓰기');return;}size+=d.length;const c=d.slice();
+        chain=chain.then(()=>err?0:Neutralino.filesystem.appendBinaryFile(p,c.buffer)).catch(e=>{err=err||e;});},
+      wait:()=>chain,async done(){await chain;if(err)throw err;const st=await Neutralino.filesystem.getStats(p);if(st.size!==size)throw new Error('디스크에 다 쓰지 못했습니다 ('+st.size+'/'+size+')');return null;},
+      async abort(){try{await chain;}catch(e){}try{await(Neutralino.filesystem.remove||Neutralino.filesystem.removeFile)(p);}catch(e){}}};
+  }
+  return {mem:true};
+}
 /* ---- 소리: 필요한 구간만 원본 음질로 풀어낸다 ---- */
-const expAC={tk:new Map(),full:new Map()};
+const expAC={tk:new Map(),full:new Map(),noMb:new Set()};
 async function pcmRange(s,t0,t1){
   t0=Math.max(0,t0);const file=await srcFile(s);
   let tk=expAC.tk.get(s.id);
   if(tk===undefined){tk=null;try{if(typeof AudioDecoder!=='undefined'){const x=await mp4Audio(file),cfg={codec:x.codec,sampleRate:x.sr,numberOfChannels:x.ch};if(x.asc)cfg.description=x.asc;
-      const sup=await AudioDecoder.isConfigSupported(cfg);if(sup&&sup.supported){x.cfg=cfg;tk=x;}}}catch(e){tk=null;}expAC.tk.set(s.id,tk);}
+      const sup=await AudioDecoder.isConfigSupported(cfg);if(sup&&sup.supported&&x.n>0){x.cfg=cfg;tk=x;}}}catch(e){tk=null;}expAC.tk.set(s.id,tk);}
   if(tk){
     let sr=0,chs=null,err=null;
     const dec=new AudioDecoder({error:e=>{err=e;},output:ad=>{try{
@@ -3272,6 +3339,7 @@ async function pcmRange(s,t0,t1){
     if(!chs&&!err)return null;
     expAC.tk.set(s.id,null);
   }
+  if(!expAC.noMb.has(s.id)){try{const r=await mbPcm(s,t0,t1);if(r)return r;expAC.noMb.add(s.id);}catch(e){expAC.noMb.add(s.id);}}
   let fb=expAC.full.get(s.id);
   if(fb===undefined){fb=null;if(file.size<=900*1048576){try{fb=await actx.decodeAudioData(await file.arrayBuffer());}catch(e){fb=null;}}expAC.full.set(s.id,fb);}
   if(!fb)return null;
@@ -3318,6 +3386,12 @@ function wavBlob(parts,SR,frames){
   hd.setUint32(24,SR,true);hd.setUint32(28,SR*4,true);hd.setUint16(32,4,true);hd.setUint16(34,16,true);ws(36,'data');hd.setUint32(40,bytes,true);
   return new Blob([hd,...parts],{type:'audio/wav'});
 }
+async function encProbe(cfg){
+  try{let ok=0,bad=0;const e=new VideoEncoder({error:()=>{bad=1;},output:()=>{ok++;}});e.configure(cfg);
+    const c=document.createElement('canvas');c.width=cfg.width;c.height=cfg.height;const g=c.getContext('2d');
+    for(let i=0;i<4;i++){g.fillStyle=`hsl(${i*80},60%,50%)`;g.fillRect(0,0,c.width,c.height);const f=new VideoFrame(c,{timestamp:i*33333});e.encode(f,{keyFrame:i===0});f.close();}
+    await Promise.race([e.flush(),new Promise(r=>setTimeout(r,4000))]);try{e.close();}catch(x){}return !bad&&ok>=4;}catch(e){return false;}
+}
 async function fastCaps(w,hh,fps,bps){
   const o={video:null,hw:null,sw:null,aac:false,opus:false};
   if(typeof VideoEncoder!=='undefined'&&typeof VideoFrame!=='undefined'&&window.Mp4Muxer){
@@ -3333,7 +3407,8 @@ async function fastCaps(w,hh,fps,bps){
   return o;
 }
 /* kind: 'mp4'(영상+소리) | 'm4a' | 'wav' */
-async function fastExport(kind,bps,caps){
+async function fastExport(kind,bps,caps,sink){
+  sink=sink||{mem:true};const diag={enc:'',wc:0,mb:0,el:0};
   const SR=actx&&(actx.sampleRate===44100||actx.sampleRate===48000)?actx.sampleRate:48000,fps=P.fps,t0=t,began=performance.now();let stage='소리 섞는 중',prog=0,spd=0;
   wake();setPlaying(false);exporting=true;fastExp=true;expCancel=false;for(const[,m]of els){try{m.el.pause();}catch(e){}}
   const alive=()=>!expCancel;
@@ -3344,21 +3419,28 @@ async function fastExport(kind,bps,caps){
       p.textContent=`${Math.round(prog*100)}% · ${stage}`+(spd?` · 실시간의 ${spd.toFixed(1)}배 속도`:'')+(left>1?` · 남은 시간 약 ${left>90?Math.round(left/60)+'분':Math.round(left)+'초'}`:'');},200);
   });
   const readers=new Map();let enc=null,aenc=null,encErr=null;
-  const cleanup=()=>{clearInterval(progTimer);for(const[,r]of readers){try{r.close();}catch(e){}}readers.clear();expF.clear();expAC.tk.clear();expAC.full.clear();
+  const cleanup=()=>{clearInterval(progTimer);for(const[,r]of readers){try{r.close();}catch(e){}}readers.clear();expF.clear();expAC.tk.clear();expAC.full.clear();expAC.noMb.clear();for(const[,x]of mbInputs){try{x.input.dispose();}catch(e){}}mbInputs.clear();
     try{enc&&enc.state!=='closed'&&enc.close();}catch(e){}try{aenc&&aenc.state!=='closed'&&aenc.close();}catch(e){}
     fastExp=false;exporting=false;expQ=false;applySize();t=Math.min(t0,total);seekGen++;};
   try{
-    let blob,ext=kind,silent=0;
+    let blob=null,ext=kind,silent=0,outSize=0;
+    const quit=async()=>{cleanup();closeModal();if(!sink.mem)await sink.abort();};
     if(kind==='wav'){
-      const parts=[];let frames=0;
-      silent=await renderAudio(SR,([L,R])=>{const o=new Int16Array(L.length*2);for(let i=0;i<L.length;i++){const l=clamp(L[i],-1,1),r=clamp(R[i],-1,1);o[i*2]=l<0?l*32768:l*32767;o[i*2+1]=r<0?r*32768:r*32767;}parts.push(new Blob([o]));frames+=L.length;},x=>{prog=x;spd=x*total/((performance.now()-began)/1000);},alive);
-      if(expCancel){cleanup();closeModal();return;}
-      blob=wavBlob(parts,SR,frames);
+      // 길이를 미리 알기 때문에 머리말을 먼저 쓰고 소리를 이어 붙인다
+      const parts=[],NF=Math.max(1,Math.round(total*SR));let frames=0,wpos=0;
+      const put=b=>{if(sink.mem)parts.push(new Blob([b]));else{sink.write(b,wpos);wpos+=b.length;}};
+      if(!sink.mem)put(new Uint8Array(await wavBlob([],SR,NF).arrayBuffer()));
+      silent=await renderAudio(SR,async([L,R])=>{const n=Math.min(L.length,NF-frames);if(n<=0)return;const o=new Int16Array(n*2);for(let i=0;i<n;i++){const l=clamp(L[i],-1,1),r=clamp(R[i],-1,1);o[i*2]=l<0?l*32768:l*32767;o[i*2+1]=r<0?r*32768:r*32767;}put(new Uint8Array(o.buffer));frames+=n;if(!sink.mem)await sink.wait();},x=>{prog=x;spd=x*total/((performance.now()-began)/1000);},alive);
+      if(expCancel){await quit();return;}
+      if(frames<NF)put(new Uint8Array((NF-frames)*4));
+      if(sink.mem)blob=wavBlob(parts,SR,NF);else outSize=wpos;
     }else{
       const parts=[],patches=[];let size=0;
-      const target=new Mp4Muxer.StreamTarget({chunked:true,chunkSize:8*1048576,onData:(data,pos)=>{if(pos===size){parts.push(new Blob([data]));size+=data.length;}else patches.push([pos,data.slice()]);}});
+      const target=new Mp4Muxer.StreamTarget({chunked:true,chunkSize:8*1048576,onData:(data,pos)=>{outSize=Math.max(outSize,pos+data.length);
+        if(!sink.mem){sink.write(data,pos);return;}
+        if(pos===size){parts.push(new Blob([data]));size+=data.length;}else patches.push([pos,data.slice()]);}});
       const acodec=caps.aac?'aac':'opus',hasA=kind==='m4a'||caps.aac||caps.opus;
-      const mo={target,fastStart:false,firstTimestampBehavior:'offset'};
+      const mo={target,fastStart:sink.seq?'fragmented':false,firstTimestampBehavior:'offset'};
       if(kind==='mp4')mo.video={codec:caps.video.mux,width:caps.video.cfg.width,height:caps.video.cfg.height,frameRate:fps};
       if(hasA)mo.audio={codec:acodec,numberOfChannels:2,sampleRate:SR};
       const mux=new Mp4Muxer.Muxer(mo);
@@ -3369,25 +3451,29 @@ async function fastExport(kind,bps,caps){
         silent=await renderAudio(SR,async([L,R],at)=>{const STEP=SR;
           for(let o=0;o<L.length;o+=STEP){const n=Math.min(STEP,L.length-o),d=new Float32Array(n*2);d.set(L.subarray(o,o+n),0);d.set(R.subarray(o,o+n),n);
             const ad=new AudioData({format:'f32-planar',sampleRate:SR,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round((at+o)/SR*1e6),data:d});aenc.encode(ad);ad.close();}
-          while(aenc.encodeQueueSize>40)await fxYield();},x=>{prog=x*aW;if(kind!=='mp4')spd=x*total/((performance.now()-began)/1000);},alive);
-        if(expCancel){cleanup();closeModal();return;}
+          while(aenc.encodeQueueSize>40)await fxYield();if(!sink.mem)await sink.wait();},x=>{prog=x*aW;if(kind!=='mp4')spd=x*total/((performance.now()-began)/1000);},alive);
+        if(expCancel){await quit();return;}
         await aenc.flush();if(encErr)throw encErr;
       }
       if(kind==='mp4'){
         stage='영상 만드는 중';const p0=hasA?.12:0,N=Math.max(1,Math.round(total*fps)),vt0=performance.now();
         enc=new VideoEncoder({error:e=>{encErr=e;},output:(ch,meta)=>mux.addVideoChunk(ch,meta)});enc.configure(caps.video.cfg);
-        const ew=caps.video.cfg.width,eh=caps.video.cfg.height,bad=new Set();
+        const ew=caps.video.cfg.width,eh=caps.video.cfg.height,bad=new Set(),bad2=new Set();diag.enc=caps.video.hw?'그래픽 카드':'CPU';
+        // 읽는 방법 3단계: ① MP4·MOV 직접 디코딩 → ② Mediabunny(MKV·WebM·조각난 MP4·회전 영상) → ③ 영상 요소를 프레임마다 찾아가기(느림)
         const reader=async c=>{let r=readers.get(c.id);if(r)return r;const s=S[c.src];
-          if(!bad.has(c.src)){try{const f=await srcFile(s),tk=await mp4Video(f);r=vidReader(tk,f,c.in,c.out);r.wc=true;}catch(e){bad.add(c.src);r=null;}}
-          if(!r){r=elReader(s);stage='영상 만드는 중 (바로 읽을 수 없는 형식이 있어 느립니다)';}readers.set(c.id,r);return r;};
-        const grab=async(c,st)=>{const s=S[c.src];if(!s||s.offline||!s.url)return;let r=await reader(c),f=null;
-          try{f=await r.at(st);}catch(e){f=null;if(!r.wc)return;}
-          // 회전 정보가 있는 영상(세로로 찍은 휴대폰 영상)이나 디코딩 실패는 영상 요소로 다시 읽는다
-          if(r.wc&&(!f||(s.w&&s.h&&Math.abs(f.w/f.h-s.w/s.h)>.02))){r.close();bad.add(c.src);readers.delete(c.id);r=await reader(c);try{f=await r.at(st);}catch(e){f=null;}}
+          if(!bad.has(c.src)){try{const f=await srcFile(s),tk=await mp4Video(f);r=vidReader(tk,f,c.in,c.out);r.wc=true;diag.wc++;}catch(e){bad.add(c.src);r=null;}}
+          if(!r&&!bad2.has(c.src)){try{r=await mbReader(s,c.in,c.out);diag.mb++;}catch(e){bad2.add(c.src);r=null;}}
+          if(!r){r=elReader(s);diag.el++;stage='영상 만드는 중 (바로 읽을 수 없는 형식이 있어 느립니다)';}readers.set(c.id,r);return r;};
+        const grab=async(c,st)=>{const s=S[c.src];if(!s||s.offline||!s.url)return;let f=null;
+          for(let tries=0;tries<3;tries++){const r=await reader(c);
+            try{f=await r.at(st);}catch(e){f=null;}
+            const wrong=!f||(r.wc&&s.w&&s.h&&Math.abs(f.w/f.h-s.w/s.h)>.02);   // 회전 정보가 있는 영상은 ①에서 모양이 다르게 나온다 → 다음 단계로
+            if(!wrong||(!r.wc&&!r.mb))break;
+            r.close();readers.delete(c.id);(r.wc?bad:bad2).add(c.src);f=null;}
           if(f)expF.set(c.id,f);};
         let lastUi=performance.now();
         for(let i=0;i<N;i++){
-          if(expCancel){cleanup();closeModal();return;}if(encErr)throw encErr;
+          if(expCancel){await quit();return;}if(encErr)throw encErr;
           const tt=Math.min(i/fps,Math.max(0,total-.02));t=tt;
           for(const tr of VT){if(P.off[tr])continue;const c=clipAt(tr,tt);if(!c||c.kind!=='video')continue;const u=tt-c.start;
             await grab(c,c.in+u*c.speed);
@@ -3396,6 +3482,7 @@ async function fastExport(kind,bps,caps){
           const vf=new VideoFrame(cv,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps),visibleRect:{x:0,y:0,width:ew,height:eh}});
           enc.encode(vf,{keyFrame:i%Math.max(1,Math.round(fps*2))===0});vf.close();
           while(enc.encodeQueueSize>4&&!encErr)await new Promise(r=>{enc.addEventListener('dequeue',r,{once:true});setTimeout(r,200);});
+          if(!sink.mem&&i%15===0)await sink.wait();
           if(i%30===0)for(const[id,r]of readers){const c=byId(id);if(!c||end(c)<tt-4){r.close();readers.delete(id);expF.delete(id);}}
           const now=performance.now();
           if(now-lastUi>120){lastUi=now;prog=p0+(1-p0)*(i+1)/N;spd=((i+1)/fps)/((now-vt0)/1000);updPlayhead();await fxYield();}
@@ -3403,15 +3490,19 @@ async function fastExport(kind,bps,caps){
         await enc.flush();if(encErr)throw encErr;
       }
       mux.finalize();
-      blob=new Blob(parts,{type:kind==='mp4'?'video/mp4':'audio/mp4'});
-      for(const[pos,data]of patches)blob=new Blob([blob.slice(0,pos),data,blob.slice(pos+data.length)],{type:blob.type});
+      if(sink.mem){blob=new Blob(parts,{type:kind==='mp4'?'video/mp4':'audio/mp4'});
+        for(const[pos,data]of patches)blob=new Blob([blob.slice(0,pos),data,blob.slice(pos+data.length)],{type:blob.type});}
     }
+    let saved=null;
+    if(!sink.mem){stage='파일 마무리 중';saved=await sink.done();}
     const took=(performance.now()-began)/1000;
     cleanup();
-    expBlob=blob;expMime={ext,fast:true,took,silent};if(expUrl)URL.revokeObjectURL(expUrl);expUrl=URL.createObjectURL(blob);showResult();
+    expMime={ext,fast:true,took,silent,diag,saved:sink.mem?null:sink.label,size:sink.mem?blob.size:outSize};
+    if(expUrl)URL.revokeObjectURL(expUrl);expUrl=null;expBlob=sink.mem?blob:saved;if(expBlob)expUrl=URL.createObjectURL(expBlob);showResult();
   }catch(e){
     cleanup();closeModal();console.error(e);
-    if(kind==='mp4'&&caps.video&&caps.video.hw&&caps.sw&&!expCancel){caps.video=caps.sw;caps.hw=null;toast('그래픽 카드 인코더가 실패해 CPU 인코더로 다시 만듭니다.');expQ=true;applySize();return fastExport(kind,bps,caps);}
+    if(kind==='mp4'&&caps.video&&caps.video.hw&&caps.sw&&!expCancel&&sink.mem){caps.video=caps.sw;caps.hw=null;toast('그래픽 카드 인코더가 실패해 CPU 인코더로 다시 만듭니다.');expQ=true;applySize();return fastExport(kind,bps,caps,sink);}
+    if(!sink.mem)await sink.abort();
     toast('빠른 내보내기에 실패했습니다 ('+String(e&&e.message||e).slice(0,80)+'). 형식에서 "실시간 녹화"를 골라 다시 해 보세요.');
   }
 }
@@ -3876,6 +3967,13 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.9.1','2026-12-12','저장할 파일을 먼저 고르고 바로 쓰기 · MKV·WebM도 빠르게',[
+    '내보내기를 누르면 저장할 파일을 먼저 고르고, 만들어지는 대로 그 파일에 바로 씀. 예전처럼 다 만든 뒤 "파일 저장"으로 한 번 더 복사하지 않아 큰 영상에서 걸리던 저장 시간이 없어지고 메모리도 쓰지 않음',
+    'MKV·WebM·조각난(fragmented) MP4·세로로 찍은 휴대폰 영상도 빠르게 읽도록 Mediabunny 디코딩 추가. 이전 버전은 이런 파일을 프레임마다 찾아가며 읽어서 파일이 크고 길수록 매우 느렸음 (MKV 6초 영상: 약 84초 → 6초 수준)',
+    '그래픽 카드 인코더를 시작 전에 짧게 시험해 보고, 안 되면 CPU 인코더로 정함',
+    '완료 창에 실제로 쓴 인코더(그래픽 카드/CPU)와 영상 읽기 방식을 표시: 느릴 때 원인을 알 수 있음',
+    '5.8GB(32분) 영상으로 시험: 파일 맨 앞 4초와 30분 지점 4초의 내보내기 시간이 같음(4.6초·5.0초) — 파일 크기·위치에 따라 느려지지 않음'
+  ]],
   ['1.9.0','2026-12-12','빠른 내보내기 · 소리만 내보내기 · 영상 애니메이션 템플릿 · 자연스러운 페이드',[
     '내보내기를 새 방식으로 변경: 예전에는 처음부터 끝까지 재생하며 녹화해서 영상 길이만큼 걸렸지만, 이제 재생 없이 프레임을 바로 디코딩 → 그리기 → 인코딩해 컴퓨터 성능만큼 빠르게 만듦 (그래픽 카드 인코더가 있으면 먼저 사용). 다른 창을 보고 있어도 계속 진행되고, 진행률·속도·남은 시간을 표시',
     '소리만 내보내기 추가: WAV(음질 손실 없음)·M4A. 소리는 실시간보다 훨씬 빠르게 섞어서 몇 분짜리도 몇 초면 끝남',

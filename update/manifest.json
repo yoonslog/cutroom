@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "빠른 내보내기 · 소리만 내보내기 · 영상 애니메이션 템플릿 · 자연스러운 페이드"
+    "notes": "저장할 파일을 먼저 고르고 바로 쓰기 · MKV·WebM도 빠르게"
   }
 }
