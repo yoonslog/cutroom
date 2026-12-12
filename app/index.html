@@ -471,7 +471,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.9.1';
+const VELO_VERSION='1.9.2';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -3514,13 +3514,13 @@ function openExport(){
     const canFast=typeof VideoEncoder!=='undefined'&&typeof AudioEncoder!=='undefined',canWav=typeof OfflineAudioContext!=='undefined'&&!!actx;
     const opts=[];if(canFast)opts.push(['fast','MP4 영상 (빠른 내보내기)']);
     if(canWav)opts.push(['wav','소리만 · WAV (음질 손실 없음)']);if(canFast)opts.push(['m4a','소리만 · M4A (용량 작음)']);
-    fm.forEach((f,i)=>opts.push(['r'+i,(f.ext==='mp4'?'MP4':'WebM')+' · 실시간 녹화 (예전 방식, 느림)']));
+    fm.forEach((f,i)=>opts.push(['r'+i,(f.ext==='mp4'?'MP4':'WebM')+' · 실시간 녹화 (예전 방식: 느리고 끊김·번쩍임이 생길 수 있음)']));
     if(!opts.length){b.append(h('p','hint','이 브라우저는 영상 내보내기를 지원하지 않습니다. 최신 Chrome이나 Edge에서 열어 주세요.'));
       const a=h('div','acts'),c=h('button',null,'닫기');c.onclick=closeModal;a.append(c);b.append(a);return;}
     const fs=sel2(opts,lsGet('velo.expKind',opts[0][0]));if(!opts.find(o=>o[0]===fs.value))fs.value=opts[0][0];
     const rs=sel2([...$('res').options].map(o=>[o.value,o.textContent]),`${W}x${H}`);
     if(rs.value!==`${W}x${H}`){const o=h('option',null,`${W}×${H}`);o.value=`${W}x${H}`;rs.prepend(o);rs.value=o.value;}
-    const fr=sel2([[24,'24'],[30,'30'],[60,'60']],P.fps);
+    const fr=sel2([[60,'60 (권장)'],[120,'120'],[30,'30'],[24,'24']],P.fps>=60?P.fps:60);if(![60,120,30,24].includes(+fr.value))fr.value=60;
     const br=h('input');br.type='number';br.min=1;br.max=80;br.step=1;br.value=W*H>4e6?35:W*H>1e6?12:8;
     const r1=row('해상도',rs),r2=row('프레임 속도',fr),r3=row('비트레이트(Mbps)',br),hint=h('p','hint');
     b.append(row('형식',fs),r1,r2,r3,hint);
@@ -3677,18 +3677,30 @@ async function mp4Video(file){
   }
   throw new Error('no video track');
 }
+/* 디코더가 내준 프레임은 그래픽 카드의 디코더 버퍼를 그대로 가리킨다. 캔버스는 그리기를 뒤로 미루기 때문에,
+   그 사이 디코더가 같은 버퍼에 다음 프레임을 써 버리면 "나중 장면이 잠깐 번쩍이는" 화면이 찍힌다(미리보기에서 고쳤던 지지직과 같은 원인).
+   그래서 쓰기 전에 픽셀을 우리 메모리로 완전히 복사해 둔다. 복사가 끝난 뒤에는 디코더가 무엇을 하든 그림이 바뀌지 않는다. */
+const safePool=[];
+async function safeCopy(vf){
+  try{if(vf.format){const buf=new Uint8Array(vf.allocationSize()),layout=await vf.copyTo(buf),r=vf.visibleRect;
+      const nf=new VideoFrame(buf,{format:vf.format,codedWidth:r.width,codedHeight:r.height,displayWidth:vf.displayWidth,displayHeight:vf.displayHeight,timestamp:vf.timestamp,layout,colorSpace:vf.colorSpace&&vf.colorSpace.toJSON?vf.colorSpace.toJSON():undefined,transfer:[buf.buffer]});
+      return {src:nf,w:nf.displayWidth,h:nf.displayHeight,close(){try{nf.close();}catch(e){}}};}}catch(e){}
+  const c=safePool.pop()||document.createElement('canvas'),w=vf.displayWidth,hh=vf.displayHeight;if(c.width!==w||c.height!==hh){c.width=w;c.height=hh;}
+  const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(vf,0,0,w,hh);g.getImageData(0,0,1,1);   // 읽어 보게 해서 지금 바로 그려지게 한다
+  return {src:c,w,h:hh,close(){if(safePool.length<8)safePool.push(c);}};
+}
 /* 한 클립의 영상을 앞에서부터 차례로 디코딩해, 원하는 시각의 프레임을 내준다 */
 function vidReader(tk,file,startT,endT){
   let k0=0;for(let i=0;i<tk.n;i++){if(tk.key[i]){if(tk.pts[i]<=startT+1e-4)k0=i;else if(tk.dts[i]>startT+2)break;}}
-  let next=k0,done=false,flushing=false,err=null,ver=0,buf=null,bufOff=0,closed=false;const q=[],wait=[];
+  let next=k0,done=false,flushing=false,err=null,ver=0,buf=null,bufOff=0,closed=false,lastTs=-1,safe=null,safeOf=null;const q=[],wait=[],LA=5;
   const wake=()=>{ver++;const w=wait.splice(0);for(const r of w)r();};
-  const dec=new VideoDecoder({error:e=>{err=e;done=true;wake();},output:f=>{if(closed){f.close();return;}let i=q.length;while(i>0&&q[i-1].timestamp>f.timestamp)i--;q.splice(i,0,f);wake();}});
+  const dec=new VideoDecoder({error:e=>{err=e;done=true;wake();},output:f=>{if(closed||f.timestamp<lastTs){f.close();return;}let i=q.length;while(i>0&&q[i-1].timestamp>f.timestamp)i--;q.splice(i,0,f);wake();}});
   dec.configure(tk.cfg);dec.ondequeue=wake;
   const rd=async(o,sz)=>{if(!buf||o<bufOff||o+sz>bufOff+buf.length){bufOff=o;buf=new Uint8Array(await file.slice(o,o+Math.max(sz,6*1048576)).arrayBuffer());}return buf.subarray(o-bufOff,o-bufOff+sz);};
   async function pump(){
     const v0=ver;
     if(!done&&!flushing){
-      while(next<tk.n&&dec.decodeQueueSize<6&&q.length<10&&tk.dts[next]<=endT+1){const i=next++,data=await rd(tk.off[i],tk.size[i]);if(closed)return;
+      while(next<tk.n&&dec.decodeQueueSize<6&&q.length<16&&tk.dts[next]<=endT+1){const i=next++,data=await rd(tk.off[i],tk.size[i]);if(closed)return;
         dec.decode(new EncodedVideoChunk({type:tk.key[i]?'key':'delta',timestamp:Math.round(tk.pts[i]*1e6),data}));}
       if(next>=tk.n||tk.dts[next]>endT+1){flushing=true;dec.flush().then(()=>{done=true;wake();},e=>{if(!closed)err=e;done=true;wake();});}
     }
@@ -3699,22 +3711,34 @@ function vidReader(tk,file,startT,endT){
     async at(T){const tg=T*1e6+500;
       for(let guard=0;guard<100000;guard++){if(err)throw err;
         while(q.length>=2&&q[1].timestamp<=tg)q.shift().close();
-        if(q.length>=2||(done&&q.length))return {src:q[0],w:q[0].displayWidth,h:q[0].displayHeight};
+        // 순서가 뒤바뀌어 나오는 디코더에 대비해, 고를 프레임 뒤로 5장이 더 나온 뒤에야 확정한다(나온 것은 시각 순으로 정렬해 둠)
+        if(q.length>LA||(done&&q.length)){const f=q[0];lastTs=f.timestamp;
+          if(safeOf!==f){const n=await safeCopy(f);if(closed){n.close();return null;}if(safe)safe.close();safe=n;safeOf=f;}
+          return safe;}
         if(done)return null;
         await pump();}
       return null;},
-    close(){closed=true;try{dec.close();}catch(e){}for(const f of q.splice(0)){try{f.close();}catch(e){}}wake();}
+    close(){closed=true;try{dec.close();}catch(e){}for(const f of q.splice(0)){try{f.close();}catch(e){}}if(safe){safe.close();safe=null;}wake();}
   };
 }
 /* 직접 디코딩할 수 없는 영상(WebM·회전된 휴대폰 영상 등)은 영상 요소를 프레임마다 찾아가며 읽는다(느림) */
 function elReader(s){
   const el=document.createElement('video');el.muted=true;el.preload='auto';el.playsInline=true;el.src=s.url;
+  const cc=document.createElement('canvas'),g=cc.getContext('2d',{willReadFrequently:true});let have=-1;
   const ev=(n,ms)=>new Promise(r=>{const f=()=>{el.removeEventListener(n,f);r();};el.addEventListener(n,f);setTimeout(f,ms);});
+  // 찾아간 뒤 실제로 화면에 올라온 프레임의 시각을 받는다(올라오기 전에 그리면 이전 프레임이 찍힌다)
+  const shown=ms=>new Promise(r=>{let fin=false;const d=m=>{if(!fin){fin=true;r(m);}};if(el.requestVideoFrameCallback)el.requestVideoFrameCallback((n,m)=>d(m));setTimeout(()=>d(null),ms);});
   return {async at(T){if(el.readyState<1)await ev('loadedmetadata',8000);
       T=clamp(T,0,Math.max(0,(isFinite(el.duration)?el.duration:T+1)-.03));
-      if(Math.abs(el.currentTime-T)>1e-3){el.currentTime=T;await ev('seeked',8000);}
-      if(el.readyState<2)await ev('loadeddata',5000);
-      return el.videoWidth?{src:el,w:el.videoWidth,h:el.videoHeight}:null;},
+      if(Math.abs(T-have)>1e-4){
+        // 프레임 경계 시각을 그대로 찾아가면 반올림 때문에 앞 프레임이 잡히므로 4ms 뒤를 찾아간다
+        for(let k=0;k<3;k++){const p=shown(1500);el.currentTime=T+.004+k*.004;await ev('seeked',8000);const m=await p;
+          if(!m||(m.mediaTime<=T+.0125+k*.004&&m.mediaTime>T-.1))break;}
+        if(el.readyState<2)await ev('loadeddata',5000);
+        if(!el.videoWidth)return null;
+        if(cc.width!==el.videoWidth||cc.height!==el.videoHeight){cc.width=el.videoWidth;cc.height=el.videoHeight;}
+        g.drawImage(el,0,0);g.getImageData(0,0,1,1);have=T;}
+      return {src:cc,w:cc.width,h:cc.height};},
     close(){try{el.removeAttribute('src');el.load();}catch(e){}}};
 }
 /* MKV·WebM·조각난(fragmented) MP4·회전된 휴대폰 영상은 Mediabunny(MPL-2.0)로 읽는다. 필요할 때만 내려받는다. */
@@ -3728,11 +3752,11 @@ async function mbReader(s,startT,endT){
   const first=await x.vt.getFirstTimestamp().catch(()=>0)||0;   // 영상 요소의 시간은 0부터 시작하므로 파일의 첫 시각만큼 맞춘다
   const it=new MB.VideoSampleSink(x.vt).samples(Math.max(0,startT+first-.001),endT+first+1);
   let cur=null,nxt=null,done=false,vf=null,rc=null;
-  const show=()=>{if(!cur)return null;if(!vf){vf=cur.toVideoFrame();
+  const show=async()=>{if(!cur)return null;if(!vf){const raw=cur.toVideoFrame();try{vf=await safeCopy(raw);}finally{try{raw.close();}catch(e){}}
       if(cur.rotation){rc=rc||document.createElement('canvas');const w=cur.displayWidth,hh=cur.displayHeight;if(rc.width!==w||rc.height!==hh){rc.width=w;rc.height=hh;}
-        const g=rc.getContext('2d');g.save();g.translate(w/2,hh/2);g.rotate(cur.rotation*Math.PI/180);g.drawImage(vf,-vf.displayWidth/2,-vf.displayHeight/2);g.restore();}}
-    return {src:cur.rotation?rc:vf,w:cur.displayWidth,h:cur.displayHeight};};
-  const drop=()=>{if(vf){try{vf.close();}catch(e){}vf=null;}if(cur){try{cur.close();}catch(e){}cur=null;}};
+        const g=rc.getContext('2d',{willReadFrequently:true});g.save();g.translate(w/2,hh/2);g.rotate(cur.rotation*Math.PI/180);g.drawImage(vf.src,-vf.w/2,-vf.h/2);g.restore();}}
+    return {src:cur.rotation?rc:vf.src,w:cur.displayWidth,h:cur.displayHeight};};
+  const drop=()=>{if(vf){vf.close();vf=null;}if(cur){try{cur.close();}catch(e){}cur=null;}};
   return {mb:true,async at(T){T+=first;
       if(!cur&&!done){const r=await it.next();if(r.done)done=true;else cur=r.value;}
       while(!done){if(!nxt){const r=await it.next();if(r.done){done=true;break;}nxt=r.value;}
@@ -3933,7 +3957,7 @@ async function fastExport(kind,bps,caps,sink){
         let lastUi=performance.now();
         for(let i=0;i<N;i++){
           if(expCancel){await quit();return;}if(encErr)throw encErr;
-          const tt=Math.min(i/fps,Math.max(0,total-.02));t=tt;
+          const tt=Math.min(i/fps,Math.max(0,total-.001));t=tt;
           for(const tr of VT){if(P.off[tr])continue;const c=clipAt(tr,tt);if(!c||c.kind!=='video')continue;const u=tt-c.start;
             await grab(c,c.in+u*c.speed);
             if(c.tin&&u<c.tin.dur&&HOLD_OK.has(c.tin.type)){const pv=prevTouch(c);if(pv&&pv.kind==='video')await grab(pv,pv.in+(dur(pv)-.02)*pv.speed);}}
@@ -4426,6 +4450,13 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.9.2','2026-12-12','내보낸 영상의 번쩍임·트랙 전환 멈춤 수정 · 60fps 고정',[
+    '내보낸 영상에 다른 장면이 번쩍이는(지지직) 현상 수정: 디코더가 내준 프레임을 쓰기 전에 픽셀을 완전히 복사해 두도록 변경. 캔버스가 그리기를 뒤로 미루는 사이 그래픽 카드 디코더가 같은 버퍼에 다음 프레임을 써 버리던 것이 원인으로, 미리보기에서 고쳤던 것과 같은 종류의 문제',
+    '순서가 뒤바뀌어 나오는 디코더에 대비해, 고를 프레임 뒤로 5장이 더 나온 뒤에야 확정',
+    '다른 트랙의 클립으로 넘어갈 때 잠깐 멈추거나 같은 프레임이 반복되던 현상 수정: 직접 디코딩이 안 되는 영상을 읽는 예비 방식이 3프레임에 1번꼴로 앞 프레임을 잡고 있었음 (시험 영상 660프레임 중 247프레임이 틀리고 215프레임이 반복 → 0프레임)',
+    '내보내기 프레임 속도 기본값을 60으로, 120 추가. 모든 프레임이 정확히 같은 간격으로 들어감',
+    '검증: 프레임마다 번호를 새긴 60fps 영상을 트랙을 오가는 컷으로 내보낸 뒤 결과의 660프레임을 전부 대조 — 세 가지 읽기 방식 모두 틀린 프레임 0, 반복 프레임 0'
+  ]],
   ['1.9.1','2026-12-12','저장할 파일을 먼저 고르고 바로 쓰기 · MKV·WebM도 빠르게',[
     '내보내기를 누르면 저장할 파일을 먼저 고르고, 만들어지는 대로 그 파일에 바로 씀. 예전처럼 다 만든 뒤 "파일 저장"으로 한 번 더 복사하지 않아 큰 영상에서 걸리던 저장 시간이 없어지고 메모리도 쓰지 않음',
     'MKV·WebM·조각난(fragmented) MP4·세로로 찍은 휴대폰 영상도 빠르게 읽도록 Mediabunny 디코딩 추가. 이전 버전은 이런 파일을 프레임마다 찾아가며 읽어서 파일이 크고 길수록 매우 느렸음 (MKV 6초 영상: 약 84초 → 6초 수준)',
