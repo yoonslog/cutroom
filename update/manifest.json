@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "내보낸 영상의 번쩍임·트랙 전환 멈춤 수정 · 60fps 고정"
+    "notes": "장면 전환 멈칫 수정 · 여러 클립 함께 바꾸기"
   }
 }

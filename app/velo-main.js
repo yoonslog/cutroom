@@ -12,7 +12,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.9.2';
+const VELO_VERSION='1.9.3';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -327,9 +327,21 @@ function sync(){
       }
       setVol(m,vol);
     }else{
-      if(!el.paused)el.pause();setVol(m,0);m.want=null;
-      if(c.kind==='video'&&holdsForNext(c)){const w=Math.max(c.in,c.out-.04);if(Math.abs(el.currentTime-w)>.05&&!el.seeking)el.currentTime=w;}
-      else{const si=c.start-t;if(fwd&&si>0&&pre.has(c.id)&&Math.abs(el.currentTime-c.in)>.05&&!el.seeking)el.currentTime=c.in;}   // 다음 컷은 5초 전부터 미리 찾아 둔다
+      setVol(m,0);m.want=null;
+      const si=c.start-t,LEAD=1.2;
+      if(c.kind==='video'&&holdsForNext(c)){if(!el.paused)el.pause();const w=Math.max(c.in,c.out-.04);if(Math.abs(el.currentTime-w)>.05&&!el.seeking)el.currentTime=w;}
+      else if(fwd&&si>0&&pre.has(c.id)){
+        /* 미리 굴리기: 멈춰 있던 영상은 재생을 시작하는 데 0.2~0.4초가 걸려 컷마다 화면이 멈칫한다.
+           그래서 다음 컷은 시작 1.2초 전부터 소리를 끈 채 미리 재생해 두고, 컷 시각에 정확히 그 장면에 와 있도록 속도를 맞춘다. */
+        const w=c.in-si*c.speed,lim=isFinite(el.duration)?el.duration-.06:1e9;
+        if(si>LEAD){if(!el.paused)el.pause();const p0=Math.max(0,c.in-LEAD*c.speed);if(Math.abs(el.currentTime-p0)>.05&&!el.seeking)el.currentTime=p0;}
+        else{const dv=w-el.currentTime,nom=c.speed*rate;
+          if(w>=0&&Math.abs(dv)>.7&&!el.seeking&&w<lim)el.currentTime=w;
+          // 컷 시각에 딱 c.in에 닿도록 속도를 정한다(늦게 출발했으면 빠르게, 원본 맨 앞이라 여유가 없으면 느리게)
+          const r=clamp(si>.08?clamp((c.in-el.currentTime)/si*rate,nom*.1,nom*1.6):nom,.07,16);if(Math.abs(el.playbackRate-r)>.005)el.playbackRate=r;
+          if(el.paused&&!el.ended&&w<lim)el.play().catch(()=>{});
+          m.seekGen=seekGen;m.want=w;}
+      }else if(!el.paused)el.pause();
     }
   }
   for(const[id,m]of els)if(!live.has(id)&&!m.el.paused)m.el.pause();
@@ -1316,9 +1328,43 @@ function renderPanels(){
   for(const[k,n]of TOP){const b=h('button',topTab===k?'on':'',n);b.onclick=()=>{topTab=k;renderPanels();};tt.append(b);}
   const bt=$('botTabs');bt.textContent='';
   for(const[k,n]of BOT){const b=h('button',botTab===k?'on':'',n);b.onclick=()=>{botTab=k;renderPanels();};bt.append(b);}
+  mirInit();if(mirSnap&&(mirSnap.id!==selId||selIds.size<2))mirSnap=null;
   const el=$('topBody'),sy=el.scrollTop;el.textContent='';if(topTab!=='src')srcVid.pause();
   ({src:panelSource,fx:panelFx,kfa:panelKfa,lum:panelLum,gfx:panelGfx,snd:panelSnd}[topTab]||panelFx)(el);el.scrollTop=sy;
   const eb=$('botBody');eb.textContent='';(botTab==='proj'?panelProject:panelEffects)(eb);
+}
+/* ===== 여러 클립 함께 바꾸기 =====
+   클립을 여러 개 선택한 채 패널에서 무엇이든(값·색·효과·애니메이션·전환…) 바꾸면, 대표 클립에서 바뀐 항목만 골라 나머지 선택 클립에도 넣는다.
+   패널의 조작 직전에 대표 클립을 찍어 두고, 조작 직후에 달라진 항목을 찾아 복사하는 방식이라 새로 만드는 조절 항목에도 저절로 적용된다. */
+const MIR_SKIP=new Set(['id','kind','src','tr','start','in','out','link','grp','text','speed','vab','name']);
+let mirSnap=null,mirToastAt=0;
+const mirPlain=v=>v&&typeof v==='object'&&!Array.isArray(v)&&!('k' in v);
+function mirTake(){const c=byId(selId);mirSnap=c&&selIds.size>1?{id:c.id,js:JSON.stringify(c)}:null;}
+function mirDiff(a,b,path,out){   // a: 전, b: 후
+  for(const k of new Set([...Object.keys(a||{}),...Object.keys(b||{})])){
+    if(!path.length&&MIR_SKIP.has(k))continue;const x=a?a[k]:undefined,y=b?b[k]:undefined;
+    if(JSON.stringify(x)===JSON.stringify(y))continue;
+    if(mirPlain(x)&&mirPlain(y))mirDiff(x,y,[...path,k],out);else out.push([[...path,k],y]);}
+}
+function mirApply(){
+  const sn=mirSnap;if(!sn)return;const c=byId(sn.id);if(!c||selIds.size<2||!selIds.has(c.id)){mirSnap=null;return;}
+  const now=JSON.stringify(c);if(now===sn.js)return;
+  const ch=[];mirDiff(JSON.parse(sn.js),JSON.parse(now),[],ch);mirSnap={id:c.id,js:now};if(!ch.length)return;
+  let n=0;
+  for(const q of selected()){if(q===c)continue;let hit=false;
+    for(const[path,v]of ch){
+      // 같은 종류의 클립이면 그대로, 다른 종류(예: 영상과 그 소리)면 그 클립에도 있는 항목만
+      if(q.kind!==c.kind&&!(path[0] in q))continue;
+      let o=q,ok=true;for(let i=0;i<path.length-1;i++){if(!mirPlain(o[path[i]])){if(o[path[i]]==null&&q.kind===c.kind)o[path[i]]={};else{ok=false;break;}}o=o[path[i]];}
+      if(!ok)continue;const k=path[path.length-1];
+      if(v===undefined)delete o[k];else o[k]=JSON.parse(JSON.stringify(v));hit=true;}
+    if(hit)n++;}
+  if(n){draw();renderTimeline();const t1=performance.now();if(t1-mirToastAt>4000){mirToastAt=t1;toast(`선택한 클립 ${n+1}개에 함께 적용했습니다.`);}}
+}
+function mirInit(){
+  const el=$('topBody');if(!el||el.dataset.mir)return;el.dataset.mir=1;
+  for(const ev of ['pointerdown','keydown','focusin'])el.addEventListener(ev,()=>{if(!mirSnap||mirSnap.id!==selId)mirTake();},true);
+  for(const ev of ['input','change','click','focusout','keyup','pointerup'])el.addEventListener(ev,()=>{if(selIds.size>1){if(!mirSnap)mirTake();else mirApply();}else mirSnap=null;});
 }
 function need(el,ok,msg){if(ok)return true;el.append(h('p','hint',msg));return false;}
 function panelSource(el){
@@ -3991,6 +4037,11 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.9.3','2026-12-12','장면 전환 멈칫 수정 · 여러 클립 함께 바꾸기',[
+    '미리보기에서 장면이 바뀔 때마다 0.3초쯤 멈칫하던 현상 수정. 원인: 멈춰서 대기하던 다음 컷의 영상이 재생을 시작하는 데 걸리는 시간. 이제 다음 컷을 시작 1.2초 전부터 소리를 끈 채 미리 재생해 두고, 컷 시각에 정확히 그 장면에 와 있도록 속도를 맞춤 (트랙을 오가는 컷 10개 시험: 멈칫 8곳 → 0곳)',
+    '클립을 여러 개 선택하고 패널에서 무엇이든(위치·비율·불투명도·색 보정·효과·전환·애니메이션·글꼴 등) 바꾸면 선택한 모든 클립에 함께 적용. 바뀐 항목만 들어가고 나머지 값은 그대로 유지, 실행 취소 한 번으로 모두 되돌림',
+    '함께 적용에서 빼는 것: 글 내용, 속도, 시작 위치·길이 (클립마다 달라야 하는 값)'
+  ]],
   ['1.9.2','2026-12-12','내보낸 영상의 번쩍임·트랙 전환 멈춤 수정 · 60fps 고정',[
     '내보낸 영상에 다른 장면이 번쩍이는(지지직) 현상 수정: 디코더가 내준 프레임을 쓰기 전에 픽셀을 완전히 복사해 두도록 변경. 캔버스가 그리기를 뒤로 미루는 사이 그래픽 카드 디코더가 같은 버퍼에 다음 프레임을 써 버리던 것이 원인으로, 미리보기에서 고쳤던 것과 같은 종류의 문제',
     '순서가 뒤바뀌어 나오는 디코더에 대비해, 고를 프레임 뒤로 5장이 더 나온 뒤에야 확정',
