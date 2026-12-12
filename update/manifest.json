@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.8.2",
+  "version": "1.9.0",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "인식 모델 내려받기 빨라짐"
+    "notes": "빠른 내보내기 · 소리만 내보내기 · 영상 애니메이션 템플릿 · 자연스러운 페이드"
   }
 }
