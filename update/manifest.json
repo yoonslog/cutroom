@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.9.3",
+  "version": "1.10.0",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "장면 전환 멈칫 수정 · 여러 클립 함께 바꾸기"
+    "notes": "트랙 추가 · 미리보기 카드 · 선명/채색 효과 · 효과음·배경음 23종"
   }
 }
