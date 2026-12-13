@@ -12,7 +12,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.10.3';
+const VELO_VERSION='1.10.4';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1409,13 +1409,16 @@ async function extractAudioTracks(s,onProg){   // → 두 번째 음성부터의
   const file=await srcFile(s),out=[];let tks=[];
   for(let k=0;k<8;k++){try{const tk=await mp4Audio(file,k);if(!tk.n)break;tks.push(tk);}catch(e){break;}}
   if(tks.length){
-    for(let k=1;k<tks.length;k++){const tk=tks[k],opus=tk.codec==='opus',m=memMux({codec:opus?'opus':'aac',numberOfChannels:tk.ch,sampleRate:tk.sr});
-      const cfg={codec:tk.codec,numberOfChannels:tk.ch,sampleRate:tk.sr};if(tk.asc)cfg.description=tk.asc;
-      for(let i=0;i<tk.n;){let j=i,bytes=0;while(j<tk.n&&j-i<800&&(j===i||tk.off[j]===tk.off[j-1]+tk.size[j-1])&&bytes<6e6){bytes+=tk.size[j];j++;}
-        const b=new Uint8Array(await file.slice(tk.off[i],tk.off[i]+bytes).arrayBuffer());let p=0;
-        for(let q=i;q<j;q++){m.mux.addAudioChunkRaw(b.subarray(p,p+tk.size[q]),'key',Math.round(tk.time[q]*1e6),Math.round((tk.time[q+1]-tk.time[q])*1e6),q===0?{decoderConfig:cfg}:undefined);p+=tk.size[q];}
-        i=j;if(onProg)onProg((k-1+i/tk.n)/(tks.length-1));await fxYield();}
-      out.push(m.blob());}
+    // 파일을 앞에서부터 한 번만 훑으면서 모든 음성을 동시에 꺼낸다. (음성 조각은 영상 사이사이에 흩어져 있어서, 조각마다 따로 읽으면 긴 영상에서 몇 분씩 걸린다)
+    const ms=tks.slice(1).map(tk=>{const opus=tk.codec==='opus',cfg={codec:tk.codec,numberOfChannels:tk.ch,sampleRate:tk.sr};if(tk.asc)cfg.description=tk.asc;
+      return {tk,cfg,i:0,m:memMux({codec:opus?'opus':'aac',numberOfChannels:tk.ch,sampleRate:tk.sr})};});
+    let buf=null,bo=0,done=0,lastY=performance.now();const all=ms.reduce((a,x)=>a+x.tk.n,0),WIN=192*1024;
+    for(;;){let b=null;for(const x of ms)if(x.i<x.tk.n&&(!b||x.tk.off[x.i]<b.tk.off[b.i]))b=x;if(!b)break;
+      const tk=b.tk,q=b.i++,o=tk.off[q],sz=tk.size[q];
+      if(!buf||o<bo||o+sz>bo+buf.length){bo=o;buf=new Uint8Array(await file.slice(o,o+Math.max(sz,WIN)).arrayBuffer());}
+      b.m.mux.addAudioChunkRaw(buf.slice(o-bo,o-bo+sz),'key',Math.round(tk.time[q]*1e6),Math.round((tk.time[q+1]-tk.time[q])*1e6),q===0?{decoderConfig:b.cfg}:undefined);
+      if(++done%256===0&&performance.now()-lastY>60){lastY=performance.now();if(onProg)onProg(done/all);await fxYield();}}
+    for(const x of ms)out.push(x.m.blob());
     return {count:tks.length,blobs:out};
   }
   // MP4가 아니거나(MKV·WebM) 조각난 MP4: Mediabunny로 읽는다
@@ -4276,6 +4279,10 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.10.4','2026-12-13','음성 나누기 속도 수정',[
+    '음성 나누기가 긴 영상에서 몇 분씩 걸려 끝나지 않은 것처럼 보이던 문제 수정: 음성 조각을 하나씩 따로 읽던 것을, 파일을 한 번만 훑으며 모든 음성을 동시에 꺼내도록 변경 (25분·음성 3개 시험 영상: 3분 이상 → 7.6초)',
+    '나눈 음성이 긴 영상의 뒤쪽(20분 지점)에서도 원래 소리와 함께 정상 재생되는 것을 확인'
+  ]],
   ['1.10.3','2026-12-13','음성 나누기 (음성이 여러 개인 영상)',[
     '음성 나누기 추가: 음성이 여러 개 들어 있는 영상(OBS에서 게임·마이크·디스코드를 따로 녹음한 파일 등)의 두 번째 음성부터를 각각의 소리 클립으로 꺼내 영상 아래 트랙에 같은 위치로 놓음. 트랙마다 볼륨을 따로 조절하거나 지울 수 있음',
     '쓰는 곳: 클립 우클릭 → "음성 나누기", 또는 효과 패널 → 오디오 → "음성 나누기". 여러 클립을 선택하면 한 번에 처리하고, 같은 영상을 자른 컷들도 각자 위치에 맞춰 들어감',
