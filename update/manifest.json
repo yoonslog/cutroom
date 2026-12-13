@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.10.2",
+  "version": "1.10.3",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "내 효과음 보관함 (zip 가져오기) · 기존 효과음 삭제"
+    "notes": "음성 나누기 (음성이 여러 개인 영상)"
   }
 }
