@@ -12,7 +12,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.10.0';
+const VELO_VERSION='1.10.1';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -263,6 +263,19 @@ function bgm8bit(){return bgmMake(12,140,[[N.C4,N.E4,N.G4],[N.F3,N.A3,N.C4],[N.G
 function bgmCinema(){return bgmMake(16,60,[[N.A3,N.C4,N.E4],[N.F3,N.A3,N.C4],[N.C3,N.E4,N.G4],[N.G3,N.B3,N.D4]],{drums:false,bright:1});}
 function bgmFunny(){return bgmMake(12,126,[[N.C4,N.E4,N.G4],[N.C4,N.E4,N.G4],[N.F3,N.A3,N.C4],[N.G3,N.B3,N.D4]],{pluck:.5,arp:1,soft:1});}
 function bgmSuspense(){return bgmMake(12,90,[[N.A3,N.C4,N.E4],[N.A3,N.C4,N.Eb4],[N.Ab3,N.C4,N.Eb4],[N.G3,N.B3,N.D4]],{pluck:1,drums:false});}
+const SND_LIST=()=>[['장면 전환',[['스우시 (빠른 전환)',sfxSwish],['우쉬 (부드러운)',sfxWhoosh],['라이저 (점점 커짐)',sfxRiser],['임팩트 (쾅)',sfxImpact],['글리치',sfxGlitch],['레코드 스크래치',sfxScratch]]],
+    ['강조 · 알림',[['팝 (등장)',sfxPop],['버블 팝',sfxBubble],['띵 (정답·강조)',sfxDing],['알림음',sfxNotify],['반짝 (샤랄라)',sfxSparkle],['차칭 (돈)',sfxChaChing],['코인 획득',sfxCoin],['레벨업 차임',sfxLevelup]]],
+    ['웃음 · 리액션',[['둥 (묵직한 붐)',sfxDeepBoom],['실패 (와와와왕~)',sfxFail],['삐— (가리기)',sfxBeep],['박수',sfxApplause],['스팅 (반전)',sfxSting],['심장 박동',sfxHeart],['오류 (삐)',sfxError],['퐁 (통통)',sfxBounce]]],
+    ['화면 · 조작',[['틱 (클릭)',sfxTick],['키보드 타이핑',sfxTyping],['카메라 셔터',sfxShutter],['레이저',sfxLaser],['폭발',sfxExplosion],['북 드럼 (두둥)',sfxDrum],['하이햇',sfxHihat]]],
+    ['배경음',[['로파이 (16초)',bgmLofi],['경쾌한 브이로그 (16초)',bgmVlog],['8비트 게임 (12초)',bgm8bit],['시네마틱 (16초)',bgmCinema],['코믹 (12초)',bgmFunny],['서스펜스 (12초)',bgmSuspense],['차분한 피아노 (8초)',bgmPiano],['신나는 비트 (8초)',bgmBeat],['긴장감 (8초)',bgmTension],['승리 팡파레 (4초)',bgmFanfare]]]];
+function sndGallery(el,groups){
+  for(const[title,list]of groups){const g2=h('div','gal');
+    for(const[n,fn]of list){const d=h('div','preset');d.style.cssText='display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:8px';
+      const pb=h('button','mini','▶');pb.title='미리 듣기';pb.onclick=e=>{e.stopPropagation();sfxPreview(fn());};
+      const nm=h('button','ghost',(title==='배경음'?'🎵 ':'🔊 ')+n);nm.style.cssText='flex:1;text-align:left;white-space:normal;padding:2px 4px';nm.title='타임라인에 넣기';nm.onclick=()=>addSynthAudio(n,fn());
+      d.append(pb,nm);g2.append(d);}
+    el.append(h('h4',null,title),g2);}
+}
 let sfxPrevSrc=null;
 function sfxPreview(buf){if(!actx)return;try{actx.resume();if(sfxPrevSrc){try{sfxPrevSrc.stop();}catch(e){}}const s=actx.createBufferSource(),g=actx.createGain();g.gain.value=.8;s.buffer=buf;s.connect(g);g.connect(actx.destination);s.start();sfxPrevSrc=s;}catch(e){}}
 const els=new Map();
@@ -2018,8 +2031,13 @@ function prevClip(style,txt,ain,aout){
 function panelGfx(el){
   const c=byId(selId),isT=c&&c.kind==='text',isE=isGfx(c);
   const st=h('div','subtabs');
-  for(const[k,n]of [['edit','편집'],['tpl','자막 템플릿'],['elem','요소 · 아이콘'],['anim','애니메이션']]){const b=h('button',gfxTab===k?'on':'',n);b.onclick=()=>{gfxTab=k;renderPanels();};st.append(b);}
+  for(const[k,n]of [['edit','편집'],['tpl','자막 템플릿'],['elem','요소 · 아이콘'],['anim','애니메이션'],['bgm','배경 음악'],['sfx','효과음']]){const b=h('button',gfxTab===k?'on':'',n);b.onclick=()=>{gfxTab=k;renderPanels();};st.append(b);}
   el.append(st);
+  if(gfxTab==='bgm'||gfxTab==='sfx'){const bgm=gfxTab==='bgm';
+    el.append(h('p','hint',(bgm?'배경 음악':'효과음')+'을 ▶로 미리 듣고, 이름을 누르면 재생 헤드 위치의 소리 트랙에 들어갑니다. 직접 합성한 소리라 저작권 걱정 없이 쓸 수 있습니다.'));
+    sndGallery(el,SND_LIST().filter(g=>(g[0]==='배경음')===bgm));
+    if(bgm)el.append(h('p','hint','넣은 뒤 클립 끝을 끌어 길이를 줄이거나, 복사해 이어 붙여 길게 쓸 수 있습니다. 볼륨·페이드는 기본 사운드 탭에서 조절합니다.'));
+    return;}
   if(gfxTab==='tpl'){
     el.append(h('p','hint',isT?'누르면 선택한 자막의 글자는 그대로 두고 스타일과 애니메이션만 바뀝니다.':'누르면 재생 헤드 위치에 자막이 들어갑니다. 카드에서 움직임을 미리 볼 수 있습니다.'));
     const g=h('div','gal');
@@ -2294,17 +2312,7 @@ function panelEffects(el){
   /* 효과음·배경음 생성 */
   const sec5=section('효과음 · 배경음');
   sec5.append(h('p','hint','유튜브 편집에서 가장 많이 쓰이는 종류의 소리를 직접 합성해 넣었습니다(녹음본을 가져온 것이 아니어서 저작권 걱정 없이 쓸 수 있습니다). ▶는 미리 듣기, 이름을 누르면 재생 헤드 위치에 들어갑니다.'));
-  const SND=[['장면 전환',[['스우시 (빠른 전환)',sfxSwish],['우쉬 (부드러운)',sfxWhoosh],['라이저 (점점 커짐)',sfxRiser],['임팩트 (쾅)',sfxImpact],['글리치',sfxGlitch],['레코드 스크래치',sfxScratch]]],
-    ['강조 · 알림',[['팝 (등장)',sfxPop],['버블 팝',sfxBubble],['띵 (정답·강조)',sfxDing],['알림음',sfxNotify],['반짝 (샤랄라)',sfxSparkle],['차칭 (돈)',sfxChaChing],['코인 획득',sfxCoin],['레벨업 차임',sfxLevelup]]],
-    ['웃음 · 리액션',[['둥 (묵직한 붐)',sfxDeepBoom],['실패 (와와와왕~)',sfxFail],['삐— (가리기)',sfxBeep],['박수',sfxApplause],['스팅 (반전)',sfxSting],['심장 박동',sfxHeart],['오류 (삐)',sfxError],['퐁 (통통)',sfxBounce]]],
-    ['화면 · 조작',[['틱 (클릭)',sfxTick],['키보드 타이핑',sfxTyping],['카메라 셔터',sfxShutter],['레이저',sfxLaser],['폭발',sfxExplosion],['북 드럼 (두둥)',sfxDrum],['하이햇',sfxHihat]]],
-    ['배경음',[['로파이 (16초)',bgmLofi],['경쾌한 브이로그 (16초)',bgmVlog],['8비트 게임 (12초)',bgm8bit],['시네마틱 (16초)',bgmCinema],['코믹 (12초)',bgmFunny],['서스펜스 (12초)',bgmSuspense],['차분한 피아노 (8초)',bgmPiano],['신나는 비트 (8초)',bgmBeat],['긴장감 (8초)',bgmTension],['승리 팡파레 (4초)',bgmFanfare]]]];
-  for(const[title,list]of SND){const g2=h('div','gal');
-    for(const[n,fn]of list){const d=h('div','preset');d.style.cssText='display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:8px';
-      const pb=h('button','mini','▶');pb.title='미리 듣기';pb.onclick=e=>{e.stopPropagation();sfxPreview(fn());};
-      const nm=h('button','ghost',(title==='배경음'?'🎵 ':'🔊 ')+n);nm.style.cssText='flex:1;text-align:left;white-space:normal;padding:2px 4px';nm.title='타임라인에 넣기';nm.onclick=()=>addSynthAudio(n,fn());
-      d.append(pb,nm);g2.append(d);}
-    sec5.append(h('h4',null,title),g2);}
+  sndGallery(sec5,SND_LIST());
   el.append(sec5);
 }
 const TOOLS=[['V','선택'],['A','트랙 선택'],['B','잔물결'],['C','자르기'],['T','문자']];
@@ -2346,9 +2354,17 @@ cv.addEventListener('pointerdown',e=>{
       if(b&&x>=b.x-6&&x<=b.x+b.w+6&&y>=b.y-6&&y<=b.y+b.h+6){hit=c;break;}}
     if(hit){editOnCanvas(hit.id);return;}
     addTextAt(+(x/W*100).toFixed(1),+(y/H*100).toFixed(1),null,true);const nid=selId;newTextId=nid;setTimeout(()=>editOnCanvas(nid,true),40);return;}
-  for(const tr of [...VT].reverse()){const c=clipAt(tr,Math.min(t,Math.max(0,total-.02)));if(!c||P.off[tr])continue;const b=boxes.get(c.id);
-    if(b&&x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h&&(c.kind==='text'||c.id===selId)){hit=c;break;}}
-  if(!hit){canvasMarquee(e,x,y,kx,ky);return;}
+  /* 화면에서 바로 잡기: 맨 위에 보이는 개체부터 찾는다. 자막·도형·작은 영상은 누르면 선택되고 그대로 끌면 옮겨진다.
+     화면을 가득 채운 배경 영상은 누르면 선택만 되고, 끌면 여러 개를 한 번에 잡는 네모가 그려진다(이미 선택돼 있으면 끌어서 옮긴다). */
+  let bg=null;
+  for(const tr of [...VT].reverse()){const c=clipAt(tr,Math.min(t,Math.max(0,total-.02)));if(!c||P.off[tr]||!isVis(c)||c.kind==='adj')continue;const b=boxes.get(c.id);
+    if(!b||x<b.x||x>b.x+b.w||y<b.y||y>b.y+b.h)continue;
+    const full=b.w>=W*.97&&b.h>=H*.97;
+    // 가득 찬 배경은, 화면에 다른 개체가 있으면 끌 때 네모 선택이 우선이다(Alt를 누르고 끌면 배경을 옮긴다). 다른 개체가 없고 이미 선택돼 있으면 끌어서 옮긴다.
+    if(full&&!e.altKey&&(!selIds.has(c.id)||[...boxes.entries()].some(([k,bb])=>k!==c.id&&!(bb.w>=W*.97&&bb.h>=H*.97)))){if(!bg)bg=c;continue;}
+    if(P.lock&&P.lock[c.tr]){continue;}
+    hit=c;break;}
+  if(!hit){canvasMarquee(e,x,y,kx,ky,bg);return;}
   setPlaying(false);
   if(e.shiftKey){if(selIds.has(hit.id)){selIds.delete(hit.id);selId=[...selIds].pop()||null;}else{selIds.add(hit.id);selId=hit.id;}afterSelect();return;}
   if(!selIds.has(hit.id)){selectOnly(hit.id);afterSelect();}else selId=hit.id;
@@ -2374,7 +2390,7 @@ cv.addEventListener('pointerdown',e=>{
 let guides=[],cvMarq=null;
 function unionBox(bs){bs=bs.filter(Boolean);if(!bs.length)return null;const x=Math.min(...bs.map(b=>b.x)),y=Math.min(...bs.map(b=>b.y));
   return {x,y,w:Math.max(...bs.map(b=>b.x+b.w))-x,h:Math.max(...bs.map(b=>b.y+b.h))-y};}
-function canvasMarquee(e,x0,y0,kx,ky){
+function canvasMarquee(e,x0,y0,kx,ky,bg){
   const r=cv.getBoundingClientRect(),add=e.shiftKey,base=new Set(add?selIds:[]);let moved=false;busy++;
   const mv=ev=>{const x=(ev.clientX-r.left)*kx,y=(ev.clientY-r.top)*ky;if(!moved&&Math.hypot(x-x0,y-y0)<6*kx)return;moved=true;
     cvMarq={x:Math.min(x,x0),y:Math.min(y,y0),w:Math.abs(x-x0),h:Math.abs(y-y0)};
@@ -2382,7 +2398,7 @@ function canvasMarquee(e,x0,y0,kx,ky){
       if(b.x<cvMarq.x+cvMarq.w&&b.x+b.w>cvMarq.x&&b.y<cvMarq.y+cvMarq.h&&b.y+b.h>cvMarq.y)ids.add(id);}
     selIds=ids;selId=[...ids].pop()||null;};
   const up=()=>{busy--;cvMarq=null;removeEventListener('pointermove',mv);removeEventListener('pointerup',up);
-    if(!moved&&!add){selectOnly(null);}afterSelect();};
+    if(!moved){if(bg){if(add){if(selIds.has(bg.id))selIds.delete(bg.id);else selIds.add(bg.id);selId=[...selIds].pop()||null;}else selectOnly(bg.id);}else if(!add)selectOnly(null);}afterSelect();};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);
 }
 cv.addEventListener('contextmenu',e=>{
@@ -4164,6 +4180,12 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.10.1','2026-12-13','미리보기에서 개체 잡기·끌어 옮기기 · 기본 그래픽에 배경 음악·효과음',[
+    '미리보기 화면에서 개체를 바로 잡기: 자막뿐 아니라 도형·사진·작은 영상도 누르면 선택되고, 그대로 끌면 옮겨짐',
+    '빈 곳이나 배경 영상 위에서 끌면 네모가 그려져 닿은 개체를 한 번에 선택, 선택한 것 중 하나를 끌면 모두 함께 이동. Shift+클릭으로 하나씩 더하거나 빼기',
+    '화면을 가득 채운 배경 영상은 누르면 선택됨. 다른 개체가 있을 때 배경을 끌어 옮기려면 Alt를 누른 채 끌기',
+    '기본 그래픽에 "배경 음악"·"효과음" 탭 추가: ▶로 미리 듣고 이름을 누르면 타임라인에 들어감'
+  ]],
   ['1.10.0','2026-12-13','트랙 추가 · 미리보기 카드 · 선명/채색 효과 · 효과음·배경음 23종',[
     '트랙 추가: 맨 위 비디오 트랙·맨 아래 오디오 트랙의 ＋ 버튼(또는 트랙 이름 우클릭)으로 트랙을 늘림 (비디오 20개·오디오 12개까지). 비어 있는 맨 끝 트랙은 우클릭으로 지울 수 있음',
     '영상 애니메이션 템플릿과 비디오 전환을 자막 애니메이션처럼 움직이는 미리보기 카드로 표시: 누르기 전에 어떤 움직임인지 바로 보임',

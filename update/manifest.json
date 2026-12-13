@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "트랙 추가 · 미리보기 카드 · 선명/채색 효과 · 효과음·배경음 23종"
+    "notes": "미리보기에서 개체 잡기·끌어 옮기기 · 기본 그래픽에 배경 음악·효과음"
   }
 }
