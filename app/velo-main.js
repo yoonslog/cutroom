@@ -12,7 +12,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.10.1';
+const VELO_VERSION='1.10.2';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -194,18 +194,6 @@ addEventListener('pointerdown',wake,true);addEventListener('keydown',wake,true);
 /* ===== 효과음·배경음 합성 ===== */
 function synthBuf(dur,fn){const sr=actx?actx.sampleRate:44100,len=Math.floor(sr*dur),ac=actx||new(window.AudioContext||window.webkitAudioContext)(),b=ac.createBuffer(1,len,sr),d=b.getChannelData(0);fn(d,sr,len);return b;}
 function env(t,a,dc,s,r,dur){if(t<a)return t/a;if(t<a+dc)return 1-(1-s)*(t-a)/dc;if(t<dur-r)return s;return s*(dur-t)/r;}
-function sfxPop(){return synthBuf(.15,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;d[i]=Math.sin(2*Math.PI*(800-3000*t)*t)*Math.exp(-t*30)*.7;}});}
-function sfxDing(){return synthBuf(.6,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;d[i]=(Math.sin(2*Math.PI*1200*t)+.3*Math.sin(2*Math.PI*2400*t))*Math.exp(-t*5)*.5;}});}
-function sfxWhoosh(){return synthBuf(.35,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;d[i]=(Math.random()*2-1)*Math.sin(Math.PI*t/.35)*.4*Math.exp(-t*3);}});}
-function sfxTick(){return synthBuf(.05,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;d[i]=Math.sin(2*Math.PI*3500*t)*Math.exp(-t*80)*.8;}});}
-function sfxDrum(){return synthBuf(.4,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;d[i]=Math.sin(2*Math.PI*(120-80*t)*t)*Math.exp(-t*8)*.9;}});}
-function sfxHihat(){return synthBuf(.1,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;const nz=Math.random()*2-1;const bp=Math.sin(2*Math.PI*8000*t);d[i]=nz*bp*Math.exp(-t*40)*.5;}});}
-function sfxBounce(){return synthBuf(.3,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;d[i]=Math.sin(2*Math.PI*(600+400*Math.sin(20*t))*t)*Math.exp(-t*10)*.6;}});}
-function sfxError(){return synthBuf(.3,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;d[i]=(Math.sin(2*Math.PI*400*t)+Math.sin(2*Math.PI*480*t))*Math.exp(-t*6)*.5;}});}
-function sfxLevelup(){return synthBuf(.5,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;const f=800+600*t/.5;d[i]=(Math.sin(2*Math.PI*f*t)+.4*Math.sin(2*Math.PI*f*2*t))*Math.exp(-t*3)*.5;}});}
-function sfxCoin(){return synthBuf(.25,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;const f=t<.1?2400:3200;d[i]=Math.sin(2*Math.PI*f*t)*Math.exp(-t*12)*.6;}});}
-function sfxLaser(){return synthBuf(.2,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;d[i]=Math.sin(2*Math.PI*(4000-18000*t)*t)*Math.exp(-t*15)*.5;}});}
-function sfxExplosion(){return synthBuf(.6,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;const nz=Math.random()*2-1;d[i]=nz*Math.exp(-t*5)*.8*(Math.sin(2*Math.PI*60*t)*.5+.5);}});}
 function bgmPiano(){return synthBuf(8,(d,sr,n)=>{const notes=[261.6,329.6,392,523.3,392,329.6,261.6,196];const dur=1;for(let i=0;i<n;i++){const t=i/sr;let v=0;for(let ni=0;ni<notes.length;ni++){const st=ni*dur,lt=t-st;if(lt>=0&&lt<dur){const f=notes[ni];v+=(Math.sin(2*Math.PI*f*lt)+.3*Math.sin(2*Math.PI*f*2*lt))*env(lt,.01,.1,.3,.3,dur)*.25;}}d[i]=v;}});}
 function bgmBeat(){return synthBuf(8,(d,sr,n)=>{const bpm=120,beat=60/bpm;for(let i=0;i<n;i++){const t=i/sr;const bt=t%beat;const bar=Math.floor(t/beat)%4;let v=0;if(bar===0||bar===2)v+=Math.sin(2*Math.PI*(80-40*bt)*bt)*Math.exp(-bt*12)*.6;if(bar===1||bar===3)v+=(Math.random()*2-1)*Math.exp(-bt*50)*.3;v+=Math.sin(2*Math.PI*440*(1+bar)*bt)*Math.exp(-bt*20)*.15;d[i]=v*.7;}});}
 function bgmTension(){return synthBuf(8,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;const lfo=1+.3*Math.sin(2*Math.PI*.5*t);let v=0;v+=Math.sin(2*Math.PI*55*lfo*t)*.3;v+=Math.sin(2*Math.PI*82.5*lfo*t)*.2;v+=(Math.random()*2-1)*.05*Math.sin(Math.PI*2*t/8);const e=Math.sin(Math.PI*t/8);d[i]=v*e*.6;}});}
@@ -227,23 +215,6 @@ function addSynthAudio(name,buf){
 /* ---- 유튜브 편집에서 가장 흔히 쓰이는 종류의 효과음·배경음 (녹음본을 가져온 것이 아니라 전부 직접 합성: 저작권 걱정 없이 쓸 수 있다) ---- */
 const nz=()=>Math.random()*2-1;
 function lpNoise(d,sr,n,f){let y=0;const a=Math.min(1,2*Math.PI*f/sr);for(let i=0;i<n;i++){y+=a*(nz()-y);d[i]=y;}}
-function sfxSwish(){return synthBuf(.45,(d,sr,n)=>{let y=0,z=0;for(let i=0;i<n;i++){const t=i/sr,p=t/.45,f=400+5200*Math.sin(Math.PI*p),a=Math.min(1,2*Math.PI*f/sr);y+=a*(nz()-y);z+=a*(y-z);d[i]=(y-z*.3)*Math.pow(Math.sin(Math.PI*p),2)*1.3;}});}
-function sfxRiser(){return synthBuf(2.2,(d,sr,n)=>{let y=0,ph=0;for(let i=0;i<n;i++){const t=i/sr,p=t/2.2,f=300+7000*p*p,a=Math.min(1,2*Math.PI*f/sr);y+=a*(nz()-y);ph+=2*Math.PI*(120+900*p*p)/sr;d[i]=(y*.9+Math.sin(ph)*.25)*p*p*(p>.97?(1-p)/.03:1)*.9;}});}
-function sfxImpact(){return synthBuf(1.6,(d,sr,n)=>{let y=0,ph=0;for(let i=0;i<n;i++){const t=i/sr;ph+=2*Math.PI*(38+70*Math.exp(-t*14))/sr;const a=Math.min(1,2*Math.PI*(300+3000*Math.exp(-t*20))/sr);y+=a*(nz()-y);d[i]=Math.tanh((Math.sin(ph)*Math.exp(-t*2.6)*1.5+y*Math.exp(-t*9)*.9)*1.4)*.85;}});}
-function sfxDeepBoom(){return synthBuf(1.3,(d,sr,n)=>{let ph=0;for(let i=0;i<n;i++){const t=i/sr;ph+=2*Math.PI*(52+60*Math.exp(-t*25))/sr;d[i]=Math.tanh(Math.sin(ph)*3.2*Math.exp(-t*3.2))*.8*(t<.004?t/.004:1);}});}
-function sfxChaChing(){return synthBuf(.9,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;let v=0;if(t<.12)v+=nz()*Math.exp(-t*60)*.5+Math.sin(2*Math.PI*1800*t)*Math.exp(-t*50)*.3;const u=t-.16;if(u>=0)for(const[f,g]of [[2093,.5],[2637,.4],[3136,.35],[4186,.2]])v+=Math.sin(2*Math.PI*f*u)*Math.exp(-u*6)*g*.5;d[i]=v;}});}
-function sfxBubble(){return synthBuf(.14,(d,sr,n)=>{let ph=0;for(let i=0;i<n;i++){const t=i/sr;ph+=2*Math.PI*(380+2600*t/.14)/sr;d[i]=Math.sin(ph)*Math.sin(Math.PI*Math.min(1,t/.12))*.75;}});}
-function sfxBeep(){return synthBuf(.7,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr,e=Math.min(1,t/.005,(.7-t)/.005);d[i]=Math.sin(2*Math.PI*1000*t)*e*.45;}});}
-function sfxShutter(){return synthBuf(.28,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;let v=0;for(const s of [0,.085]){const u=t-s;if(u>=0)v+=nz()*Math.exp(-u*140)*.9+Math.sin(2*Math.PI*2400*u)*Math.exp(-u*160)*.4;}const w=t-.03;if(w>=0&&w<.05)v+=nz()*.12;d[i]=v*.8;}});}
-function sfxTyping(){return synthBuf(1.6,(d,sr,n)=>{const hits=[];let x=.02;while(x<1.5){hits.push([x,.7+Math.random()*.3,1800+Math.random()*1400]);x+=.07+Math.random()*.11;}for(let i=0;i<n;i++){const t=i/sr;let v=0;for(const[s,g,f]of hits){const u=t-s;if(u>=0&&u<.05)v+=(nz()*.6+Math.sin(2*Math.PI*f*u)*.5)*Math.exp(-u*130)*g;}d[i]=v*.6;}});}
-function sfxApplause(){return synthBuf(3,(d,sr,n)=>{const cl=[];for(let k=0;k<520;k++)cl.push([Math.random()*2.8,.3+Math.random()*.7,900+Math.random()*1800]);cl.sort((a,b)=>a[0]-b[0]);let j=0;const act=[];for(let i=0;i<n;i++){const t=i/sr;while(j<cl.length&&cl[j][0]<=t)act.push(cl[j++]);let v=0;for(let k=act.length-1;k>=0;k--){const u=t-act[k][0];if(u>.03){act.splice(k,1);continue;}v+=nz()*Math.exp(-u*170)*act[k][1];}const e=Math.min(1,t/.25,(3-t)/.9);d[i]=Math.tanh(v*.35)*e*.8;}});}
-function sfxFail(){return synthBuf(1.9,(d,sr,n)=>{const ns=[[0,311,.38],[.42,294,.38],[.84,277,.38],[1.26,262,.6]];let ph=0;for(let i=0;i<n;i++){const t=i/sr;let v=0;for(const[s,f,l]of ns){const u=t-s;if(u>=0&&u<l){const ff=f*(s>1?1-.06*Math.sin(2*Math.PI*5*u)*u/l-.12*u/l:1);ph+=2*Math.PI*ff/sr;const sq=Math.sin(ph)+.5*Math.sin(2*ph)+.33*Math.sin(3*ph)+.2*Math.sin(4*ph);v=sq*Math.min(1,u/.02,(l-u)/.05)*.32;}}d[i]=v;}});}
-function sfxNotify(){return synthBuf(.75,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;let v=0;for(const[s,f]of [[0,1318.5],[.14,1760]]){const u=t-s;if(u>=0)v+=(Math.sin(2*Math.PI*f*u)+.25*Math.sin(2*Math.PI*f*3*u))*Math.exp(-u*7)*.4;}d[i]=v;}});}
-function sfxScratch(){return synthBuf(.5,(d,sr,n)=>{let y=0,ph=0;for(let i=0;i<n;i++){const t=i/sr,p=t/.5,sp=Math.sin(Math.PI*p*2)*(1-p*.4),f=200+2600*Math.abs(sp),a=Math.min(1,2*Math.PI*f/sr);y+=a*(nz()-y);ph+=2*Math.PI*f*.5/sr;d[i]=(y*1.2+Math.sin(ph)*.25)*Math.abs(sp)*.9;}});}
-function sfxHeart(){return synthBuf(1.8,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;let v=0;for(const s of [0,.22,.9,1.12]){const u=t-s;if(u>=0)v+=Math.sin(2*Math.PI*(58-30*u)*u)*Math.exp(-u*16)*(s===0||s===.9?1:.7);}d[i]=Math.tanh(v*1.6)*.8;}});}
-function sfxSparkle(){return synthBuf(1.1,(d,sr,n)=>{const ns=[2093,2637,3136,3951,4186,5274];for(let i=0;i<n;i++){const t=i/sr;let v=0;ns.forEach((f,k)=>{const u=t-k*.07;if(u>=0)v+=Math.sin(2*Math.PI*f*u)*Math.exp(-u*7)*.18;});d[i]=v;}});}
-function sfxSting(){return synthBuf(1.4,(d,sr,n)=>{for(let i=0;i<n;i++){const t=i/sr;let v=0;for(const f of [220,261.6,311.1,415.3]){v+=(Math.sin(2*Math.PI*f*t)+.4*Math.sin(2*Math.PI*f*2*t)+.2*Math.sin(2*Math.PI*f*3*t))*.16;}d[i]=v*Math.min(1,t/.01)*Math.exp(-t*2.2);}});}
-function sfxGlitch(){return synthBuf(.4,(d,sr,n)=>{let hold=0,v=0;for(let i=0;i<n;i++){const t=i/sr,seg=Math.floor(t/.035);if(i%(8+((seg*7)%23))===0)hold=nz();const on=(seg*13)%5!==0;v=on?hold*.5+Math.sin(2*Math.PI*(200+((seg*97)%1900))*t)*.3:0;d[i]=v*Math.min(1,(.4-t)/.03);}});}
 /* 배경음: 코드 진행 + 드럼을 직접 합성 */
 function bgmMake(dur,bpm,prog,opt){return synthBuf(dur,(d,sr,n)=>{const beat=60/bpm,bar=beat*4,o=opt||{};
   const lp=new Float32Array(n);if(o.vinyl)lpNoise(lp,sr,n,3500);
@@ -263,10 +234,7 @@ function bgm8bit(){return bgmMake(12,140,[[N.C4,N.E4,N.G4],[N.F3,N.A3,N.C4],[N.G
 function bgmCinema(){return bgmMake(16,60,[[N.A3,N.C4,N.E4],[N.F3,N.A3,N.C4],[N.C3,N.E4,N.G4],[N.G3,N.B3,N.D4]],{drums:false,bright:1});}
 function bgmFunny(){return bgmMake(12,126,[[N.C4,N.E4,N.G4],[N.C4,N.E4,N.G4],[N.F3,N.A3,N.C4],[N.G3,N.B3,N.D4]],{pluck:.5,arp:1,soft:1});}
 function bgmSuspense(){return bgmMake(12,90,[[N.A3,N.C4,N.E4],[N.A3,N.C4,N.Eb4],[N.Ab3,N.C4,N.Eb4],[N.G3,N.B3,N.D4]],{pluck:1,drums:false});}
-const SND_LIST=()=>[['장면 전환',[['스우시 (빠른 전환)',sfxSwish],['우쉬 (부드러운)',sfxWhoosh],['라이저 (점점 커짐)',sfxRiser],['임팩트 (쾅)',sfxImpact],['글리치',sfxGlitch],['레코드 스크래치',sfxScratch]]],
-    ['강조 · 알림',[['팝 (등장)',sfxPop],['버블 팝',sfxBubble],['띵 (정답·강조)',sfxDing],['알림음',sfxNotify],['반짝 (샤랄라)',sfxSparkle],['차칭 (돈)',sfxChaChing],['코인 획득',sfxCoin],['레벨업 차임',sfxLevelup]]],
-    ['웃음 · 리액션',[['둥 (묵직한 붐)',sfxDeepBoom],['실패 (와와와왕~)',sfxFail],['삐— (가리기)',sfxBeep],['박수',sfxApplause],['스팅 (반전)',sfxSting],['심장 박동',sfxHeart],['오류 (삐)',sfxError],['퐁 (통통)',sfxBounce]]],
-    ['화면 · 조작',[['틱 (클릭)',sfxTick],['키보드 타이핑',sfxTyping],['카메라 셔터',sfxShutter],['레이저',sfxLaser],['폭발',sfxExplosion],['북 드럼 (두둥)',sfxDrum],['하이햇',sfxHihat]]],
+const SND_LIST=()=>[
     ['배경음',[['로파이 (16초)',bgmLofi],['경쾌한 브이로그 (16초)',bgmVlog],['8비트 게임 (12초)',bgm8bit],['시네마틱 (16초)',bgmCinema],['코믹 (12초)',bgmFunny],['서스펜스 (12초)',bgmSuspense],['차분한 피아노 (8초)',bgmPiano],['신나는 비트 (8초)',bgmBeat],['긴장감 (8초)',bgmTension],['승리 팡파레 (4초)',bgmFanfare]]]];
 function sndGallery(el,groups){
   for(const[title,list]of groups){const g2=h('div','gal');
@@ -275,6 +243,72 @@ function sndGallery(el,groups){
       const nm=h('button','ghost',(title==='배경음'?'🎵 ':'🔊 ')+n);nm.style.cssText='flex:1;text-align:left;white-space:normal;padding:2px 4px';nm.title='타임라인에 넣기';nm.onclick=()=>addSynthAudio(n,fn());
       d.append(pb,nm);g2.append(d);}
     el.append(h('h4',null,title),g2);}
+}
+/* ===== 내 효과음 보관함 =====
+   효과음 파일(또는 zip 묶음)을 가져오면 이 컴퓨터의 브라우저 저장소(IndexedDB)에만 보관한다. 서버나 사이트에는 올라가지 않는다. */
+let sfxLib=null,sfxQ='',sfxAud=null;
+async function sfxLoad(){if(sfxLib)return sfxLib;try{sfxLib=(await idbDo('readonly',st=>st.get('sfxlib:index')))||[];}catch(e){sfxLib=[];}return sfxLib;}
+const sfxSaveIdx=()=>idbDo('readwrite',st=>st.put(sfxLib,'sfxlib:index')).catch(()=>{});
+const SFX_EXT={mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4',mp4:'audio/mp4',aac:'audio/aac',flac:'audio/flac',webm:'audio/webm',opus:'audio/ogg'};
+async function unzip(file){   // 압축 풀기: 브라우저 기본 기능(DecompressionStream)만 사용. 한글 파일 이름(CP949)도 읽는다
+  const buf=await file.arrayBuffer(),dv=new DataView(buf),u8=new Uint8Array(buf),out=[];let eo=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-66000);i--)if(dv.getUint32(i,true)===0x06054b50){eo=i;break;}
+  if(eo<0)throw new Error('zip이 아닙니다');
+  const n=dv.getUint16(eo+10,true);let p=dv.getUint32(eo+16,true);
+  for(let k=0;k<n&&p+46<=buf.byteLength;k++){if(dv.getUint32(p,true)!==0x02014b50)break;
+    const flag=dv.getUint16(p+8,true),meth=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+    const nb=u8.subarray(p+46,p+46+nl);let name;try{name=new TextDecoder(flag&0x800?'utf-8':'euc-kr',{fatal:!(flag&0x800)}).decode(nb);}catch(e){name=new TextDecoder('utf-8').decode(nb);}
+    p+=46+nl+el+cl;if(name.endsWith('/'))continue;
+    const ds=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),raw=u8.subarray(ds,ds+cs);let blob=null;
+    if(meth===0)blob=new Blob([raw]);else if(meth===8){try{blob=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();}catch(e){blob=null;}}
+    if(blob)out.push({name:name.split('/').pop(),blob});}
+  return out;
+}
+async function sfxImport(files){
+  await sfxLoad();let added=0,skip=0;const items=[];
+  for(const f of files){if(/\.zip$/i.test(f.name)){try{items.push(...await unzip(f));}catch(e){skip++;}}else items.push({name:f.name,blob:f});}
+  for(const it of items){const m=/\.([a-z0-9]+)$/i.exec(it.name),ext=m?m[1].toLowerCase():'';if(!SFX_EXT[ext]||it.name.startsWith('.')||it.name.startsWith('__')){skip++;continue;}
+    const name=it.name.replace(/\.[^.]+$/,'').normalize('NFC');
+    if(sfxLib.some(x=>x.name===name&&x.size===it.blob.size)){skip++;continue;}
+    const id='sfxlib:'+rid('s'),blob=new Blob([it.blob],{type:SFX_EXT[ext]});
+    try{await idbDo('readwrite',st=>st.put(blob,id));sfxLib.push({id,name,ext:ext==='mp4'?'m4a':ext,size:blob.size});added++;}catch(e){skip++;}}
+  sfxLib.sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}));await sfxSaveIdx();renderPanels();
+  toast(added?`효과음 ${added}개를 보관함에 넣었습니다.`+(skip?` (${skip}개는 건너뜀: 이미 있거나 소리 파일이 아님)`:''):'넣을 수 있는 소리 파일을 찾지 못했습니다.');
+}
+async function sfxBlob(it){return idbDo('readonly',st=>st.get(it.id));}
+async function sfxPlay(it){try{const b=await sfxBlob(it);if(!b)return;if(sfxAud){sfxAud.pause();URL.revokeObjectURL(sfxAud.src);}sfxAud=new Audio(URL.createObjectURL(b));sfxAud.volume=.9;sfxAud.play().catch(()=>{});}catch(e){}}
+async function sfxInsert(it){
+  if(!cur)return;const fname=it.name+'.'+it.ext;
+  let src=Object.values(S).find(x=>x.type==='audio'&&x.fname===fname&&!x.offline&&x.file&&x.file.size===it.size);
+  if(!src){const b=await sfxBlob(it);if(!b){toast('이 효과음 파일을 읽지 못했습니다. 다시 가져와 주세요.');return;}
+    const f=new File([b],fname,{type:b.type||SFX_EXT[it.ext]||'audio/mpeg'});src=await probe(f);
+    if(!src){toast('이 형식은 이 브라우저에서 재생할 수 없습니다.');return;}
+    src.type='audio';S[src.id]=src;rememberFile(src.id,f);if(cur.collab)shareMedia(src);}
+  pushHistory();const tr=freeTrack([...AT].reverse(),t,t+src.duration)||AT[AT.length-1],c=mkClip(src.id,tr,t);c.atype='sfx';P.clips.push(c);selectOnly(c.id);refresh(true);
+  toast(`'${it.name}' 효과음을 ${tr}에 넣었습니다.`);
+}
+async function sfxClear(){if(!sfxLib||!sfxLib.length)return;if(!confirm(`보관함의 효과음 ${sfxLib.length}개를 모두 지울까요? (이미 타임라인에 넣은 소리는 그대로 남습니다)`))return;
+  for(const it of sfxLib){try{await idbDo('readwrite',st=>st.delete(it.id));}catch(e){}}sfxLib=[];await sfxSaveIdx();renderPanels();toast('효과음 보관함을 비웠습니다.');}
+function sfxPanel(el){
+  const bar=h('div','chips'),inp=h('input');inp.type='file';inp.multiple=true;inp.accept='.zip,audio/*,.mp3,.wav,.m4a,.mp4,.ogg,.flac';inp.hidden=true;
+  inp.onchange=()=>{const fs=[...inp.files];inp.value='';if(fs.length)sfxImport(fs);};
+  const add=h('button','primary','＋ 효과음 가져오기 (zip · 소리 파일)');add.onclick=()=>inp.click();
+  const clr=h('button','danger','모두 지우기');clr.onclick=sfxClear;bar.append(add,clr,inp);
+  el.append(h('p','hint','가지고 있는 효과음 파일이나 zip 묶음을 가져오면 여기에 목록으로 보관됩니다. 파일은 이 컴퓨터에만 저장되고 어디에도 올라가지 않습니다. ▶는 미리 듣기, 이름을 누르면 재생 헤드 위치에 들어갑니다.'),bar);
+  const box=h('div');el.append(box);
+  if(!sfxLib){sfxLoad().then(()=>renderPanels());box.append(h('p','hint','불러오는 중…'));return;}
+  if(!sfxLib.length){box.append(h('p','hint','아직 보관한 효과음이 없습니다. 위 버튼으로 zip 파일을 여러 개 한꺼번에 골라도 됩니다.'));return;}
+  const q=h('input');q.type='text';q.placeholder=`효과음 ${sfxLib.length}개에서 찾기`;q.value=sfxQ;q.style.cssText='width:100%;margin:6px 0 8px';q.setAttribute('aria-label','효과음 찾기');
+  const g=h('div','gal');g.style.gridTemplateColumns='repeat(auto-fill,minmax(170px,1fr))';
+  const fill=()=>{g.textContent='';const k=sfxQ.trim().toLowerCase();
+    for(const it of sfxLib){if(k&&!it.name.toLowerCase().includes(k))continue;
+      const d=h('div','preset');d.style.cssText='display:flex;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--line);border-radius:8px';
+      const pb=h('button','mini','▶');pb.title='미리 듣기';pb.onclick=()=>sfxPlay(it);
+      const nm=h('button','ghost','🔊 '+it.name);nm.style.cssText='flex:1;text-align:left;white-space:normal;padding:2px 4px';nm.title='타임라인에 넣기';nm.onclick=()=>sfxInsert(it);
+      const dl=h('button','mini ghost','✕');dl.title='보관함에서 지우기';dl.onclick=async()=>{try{await idbDo('readwrite',st=>st.delete(it.id));}catch(e){}sfxLib=sfxLib.filter(x=>x!==it);await sfxSaveIdx();fill();};
+      d.append(pb,nm,dl);g.append(d);}
+    if(!g.childNodes.length)g.append(h('p','hint','찾는 이름의 효과음이 없습니다.'));};
+  q.oninput=()=>{sfxQ=q.value;fill();};fill();box.append(q,g);
 }
 let sfxPrevSrc=null;
 function sfxPreview(buf){if(!actx)return;try{actx.resume();if(sfxPrevSrc){try{sfxPrevSrc.stop();}catch(e){}}const s=actx.createBufferSource(),g=actx.createGain();g.gain.value=.8;s.buffer=buf;s.connect(g);g.connect(actx.destination);s.start();sfxPrevSrc=s;}catch(e){}}
@@ -2033,10 +2067,11 @@ function panelGfx(el){
   const st=h('div','subtabs');
   for(const[k,n]of [['edit','편집'],['tpl','자막 템플릿'],['elem','요소 · 아이콘'],['anim','애니메이션'],['bgm','배경 음악'],['sfx','효과음']]){const b=h('button',gfxTab===k?'on':'',n);b.onclick=()=>{gfxTab=k;renderPanels();};st.append(b);}
   el.append(st);
-  if(gfxTab==='bgm'||gfxTab==='sfx'){const bgm=gfxTab==='bgm';
-    el.append(h('p','hint',(bgm?'배경 음악':'효과음')+'을 ▶로 미리 듣고, 이름을 누르면 재생 헤드 위치의 소리 트랙에 들어갑니다. 직접 합성한 소리라 저작권 걱정 없이 쓸 수 있습니다.'));
-    sndGallery(el,SND_LIST().filter(g=>(g[0]==='배경음')===bgm));
-    if(bgm)el.append(h('p','hint','넣은 뒤 클립 끝을 끌어 길이를 줄이거나, 복사해 이어 붙여 길게 쓸 수 있습니다. 볼륨·페이드는 기본 사운드 탭에서 조절합니다.'));
+  if(gfxTab==='sfx'){sfxPanel(el);return;}
+  if(gfxTab==='bgm'){
+    el.append(h('p','hint','배경 음악을 ▶로 미리 듣고, 이름을 누르면 재생 헤드 위치의 소리 트랙에 들어갑니다. 직접 합성한 소리라 저작권 걱정 없이 쓸 수 있습니다.'));
+    sndGallery(el,SND_LIST());
+    el.append(h('p','hint','넣은 뒤 클립 끝을 끌어 길이를 줄이거나, 복사해 이어 붙여 길게 쓸 수 있습니다. 볼륨·페이드는 기본 사운드 탭에서 조절합니다.'));
     return;}
   if(gfxTab==='tpl'){
     el.append(h('p','hint',isT?'누르면 선택한 자막의 글자는 그대로 두고 스타일과 애니메이션만 바뀝니다.':'누르면 재생 헤드 위치에 자막이 들어갑니다. 카드에서 움직임을 미리 볼 수 있습니다.'));
@@ -2310,8 +2345,8 @@ function panelEffects(el){
     pa.append(rn,dl);w.append(pa);g.append(w);}
   sec4.append(g);el.append(sec4);
   /* 효과음·배경음 생성 */
-  const sec5=section('효과음 · 배경음');
-  sec5.append(h('p','hint','유튜브 편집에서 가장 많이 쓰이는 종류의 소리를 직접 합성해 넣었습니다(녹음본을 가져온 것이 아니어서 저작권 걱정 없이 쓸 수 있습니다). ▶는 미리 듣기, 이름을 누르면 재생 헤드 위치에 들어갑니다.'));
+  const sec5=section('배경음');
+  sec5.append(h('p','hint','▶는 미리 듣기, 이름을 누르면 재생 헤드 위치에 들어갑니다. 효과음은 기본 그래픽 → 효과음 탭의 보관함에 있습니다.'));
   sndGallery(sec5,SND_LIST());
   el.append(sec5);
 }
@@ -4180,6 +4215,12 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.10.2','2026-12-13','내 효과음 보관함 (zip 가져오기) · 기존 효과음 삭제',[
+    '기존에 들어 있던 합성 효과음을 모두 삭제',
+    '내 효과음 보관함 추가 (기본 그래픽 → 효과음): 가지고 있는 효과음 파일이나 zip 묶음을 한 번 가져오면 목록으로 보관되어 어느 작품에서나 ▶로 미리 듣고 눌러서 넣을 수 있음. zip 여러 개를 한꺼번에 골라도 되고, 한글 파일 이름도 그대로 읽음',
+    '효과음 파일은 이 컴퓨터에만 저장되고 사이트나 서버에는 올라가지 않음. 이름으로 찾기, 하나씩 지우기, 모두 지우기 지원',
+    '배경음(합성 10종)은 그대로 유지'
+  ]],
   ['1.10.1','2026-12-13','미리보기에서 개체 잡기·끌어 옮기기 · 기본 그래픽에 배경 음악·효과음',[
     '미리보기 화면에서 개체를 바로 잡기: 자막뿐 아니라 도형·사진·작은 영상도 누르면 선택되고, 그대로 끌면 옮겨짐',
     '빈 곳이나 배경 영상 위에서 끌면 네모가 그려져 닿은 개체를 한 번에 선택, 선택한 것 중 하나를 끌면 모두 함께 이동. Shift+클릭으로 하나씩 더하거나 빼기',
