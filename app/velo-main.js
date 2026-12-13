@@ -12,7 +12,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.10.5';
+const VELO_VERSION='1.10.6';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1399,6 +1399,8 @@ function toggleLink(){
 }
 /* ===== 음성 나누기: 음성이 여러 개 들어 있는 영상(OBS에서 게임·마이크·디스코드를 따로 녹음한 파일 등) =====
    브라우저는 영상의 첫 번째 음성만 재생한다. 그래서 나머지 음성을 다시 인코딩하지 않고 그대로 꺼내 각각의 소리 파일(M4A)로 만들고, 영상 아래 소리 트랙에 같은 위치로 놓는다. */
+/* 음성끼리 내용이 같은지 가리는 지문: 조각마다 크기와 앞 24바이트를 섞는다(같은 소리를 같은 설정으로 인코딩하면 바이트까지 같다) */
+function atkFp(h0,u8,off,len){let x=(h0^len)>>>0;x=Math.imul(x,16777619)>>>0;const n=Math.min(len,24);for(let i=0;i<n;i++){x=(x^u8[off+i])>>>0;x=Math.imul(x,16777619)>>>0;}return x;}
 function memMux(audio){
   const parts=[],patches=[];let size=0;
   const target=new Mp4Muxer.StreamTarget({chunked:true,chunkSize:4*1048576,onData:(d,pos)=>{if(pos===size){parts.push(new Blob([d]));size+=d.length;}else patches.push([pos,d.slice()]);}});
@@ -1410,26 +1412,29 @@ async function extractAudioTracks(s,onProg){   // → 두 번째 음성부터의
   for(let k=0;k<8;k++){try{const tk=await mp4Audio(file,k);if(!tk.n)break;tks.push(tk);}catch(e){break;}}
   if(tks.length){
     // 파일을 앞에서부터 한 번만 훑으면서 모든 음성을 동시에 꺼낸다. (음성 조각은 영상 사이사이에 흩어져 있어서, 조각마다 따로 읽으면 긴 영상에서 몇 분씩 걸린다)
-    const ms=tks.slice(1).map(tk=>{const opus=tk.codec==='opus',cfg={codec:tk.codec,numberOfChannels:tk.ch,sampleRate:tk.sr};if(tk.asc)cfg.description=tk.asc;
-      return {tk,cfg,i:0,m:memMux({codec:opus?'opus':'aac',numberOfChannels:tk.ch,sampleRate:tk.sr})};});
+    const ms=tks.map((tk,k)=>{const opus=tk.codec==='opus',cfg={codec:tk.codec,numberOfChannels:tk.ch,sampleRate:tk.sr};if(tk.asc)cfg.description=tk.asc;
+      return {tk,cfg,i:0,fp:2166136261,m:k?memMux({codec:opus?'opus':'aac',numberOfChannels:tk.ch,sampleRate:tk.sr}):null};});   // 1번 음성은 꺼내지 않고 내용 비교용 지문만 만든다
     let buf=null,bo=0,done=0,lastY=performance.now();const all=ms.reduce((a,x)=>a+x.tk.n,0),WIN=192*1024;
     for(;;){let b=null;for(const x of ms)if(x.i<x.tk.n&&(!b||x.tk.off[x.i]<b.tk.off[b.i]))b=x;if(!b)break;
       const tk=b.tk,q=b.i++,o=tk.off[q],sz=tk.size[q];
       if(!buf||o<bo||o+sz>bo+buf.length){bo=o;buf=new Uint8Array(await file.slice(o,o+Math.max(sz,WIN)).arrayBuffer());}
-      b.m.mux.addAudioChunkRaw(buf.slice(o-bo,o-bo+sz),'key',Math.round(tk.time[q]*1e6),Math.round((tk.time[q+1]-tk.time[q])*1e6),q===0?{decoderConfig:b.cfg}:undefined);
+      b.fp=atkFp(b.fp,buf,o-bo,sz);
+      if(b.m)b.m.mux.addAudioChunkRaw(buf.slice(o-bo,o-bo+sz),'key',Math.round(tk.time[q]*1e6),Math.round((tk.time[q+1]-tk.time[q])*1e6),q===0?{decoderConfig:b.cfg}:undefined);
       if(++done%256===0&&performance.now()-lastY>60){lastY=performance.now();if(onProg)onProg(done/all);await fxYield();}}
-    for(const x of ms)out.push(x.m.blob());
+    for(const x of ms)if(x.m)out.push(x.m.blob());
+    return {count:tks.length,blobs:out,fps:ms.map(x=>x.tk.n+':'+x.fp)};
     return {count:tks.length,blobs:out};
   }
   // MP4가 아니거나(MKV·WebM) 조각난 MP4: Mediabunny로 읽는다
-  const x=await mbInput(s),ats=await x.input.getAudioTracks();
-  for(let k=1;k<ats.length;k++){const tr=ats[k],cfg=await tr.getDecoderConfig();if(!cfg)continue;
-    const opus=/^opus/i.test(cfg.codec);if(!opus&&!/^mp4a/i.test(cfg.codec))continue;
-    const m=memMux({codec:opus?'opus':'aac',numberOfChannels:cfg.numberOfChannels,sampleRate:cfg.sampleRate});let first=true,nn=0;const total=s.duration||1;
-    for await(const pk of new MB.EncodedPacketSink(tr).packets()){m.mux.addAudioChunkRaw(pk.data,'key',Math.round(pk.timestamp*1e6),Math.round(pk.duration*1e6),first?{decoderConfig:cfg}:undefined);first=false;
-      if(++nn%400===0){if(onProg)onProg((k-1+Math.min(1,pk.timestamp/total))/(ats.length-1));await fxYield();}}
-    out.push(m.blob());}
-  return {count:ats.length,blobs:out};
+  const x=await mbInput(s),ats=await x.input.getAudioTracks(),fps=[];
+  for(let k=0;k<ats.length;k++){const tr=ats[k],cfg=await tr.getDecoderConfig();if(!cfg){fps.push('?'+k);continue;}
+    const opus=/^opus/i.test(cfg.codec);if(k&&!opus&&!/^mp4a/i.test(cfg.codec)){fps.push('?'+k);continue;}
+    const m=k?memMux({codec:opus?'opus':'aac',numberOfChannels:cfg.numberOfChannels,sampleRate:cfg.sampleRate}):null;let first=true,nn=0,fp=2166136261;const total=s.duration||1;
+    for await(const pk of new MB.EncodedPacketSink(tr).packets()){fp=atkFp(fp,pk.data,0,pk.data.length);
+      if(m)m.mux.addAudioChunkRaw(pk.data,'key',Math.round(pk.timestamp*1e6),Math.round(pk.duration*1e6),first?{decoderConfig:cfg}:undefined);first=false;
+      if(++nn%400===0){if(onProg)onProg((k+Math.min(1,pk.timestamp/total))/ats.length);await fxYield();}}
+    fps.push(nn+':'+fp);if(m)out.push(m.blob());}
+  return {count:ats.length,blobs:out,fps};
 }
 /* 음성 고르기: 영상에 든 음성을 모두 꺼낸 뒤, 어떤 음성을 쓸지 고른다. 다시 열어 바꾸면 언제든 합치거나(원래대로) 다른 조합으로 바꿀 수 있다. */
 function atkOrig(c){return c.link?P.clips.filter(a=>a.kind==='audio'&&a.link===c.link&&a.src===c.src):[];}          // 첫 번째 음성(영상에 딸린 소리 클립)
@@ -1474,7 +1479,7 @@ async function splitAudioTracks(c0,pick){
       if(s.atk&&s.atk.every(id=>S[id]&&!S[id].offline))continue;
       try{const r=await extractAudioTracks(s,p=>{const v=(si+p)/srcs.length;if(bar)bar.style.width=(v*100).toFixed(1)+'%';if(txt)txt.textContent=Math.round(v*100)+'% · '+s.name;});
         const ids=[];for(const[k,b]of r.blobs.entries()){const f=new File([b],`${s.name} · 음성 ${k+2}.m4a`,{type:'audio/mp4'}),a=await probe(f);if(!a)continue;a.type='audio';S[a.id]=a;rememberFile(a.id,f);if(cur.collab)shareMedia(a);ids.push(a.id);}
-        s.atk=ids;
+        s.atk=ids;s.atkFp=r.fps||[];
       }catch(e){console.error(e);fail++;s.atk=[];}}
     closeModal();}
   cs=cs.filter(c=>S[c.src].atk&&S[c.src].atk.length);
@@ -1482,15 +1487,25 @@ async function splitAudioTracks(c0,pick){
   const n=1+Math.max(...cs.map(c=>S[c.src].atk.length));
   if(pick){atkApply(cs,pick.concat(new Array(n).fill(false)).slice(0,n));return;}
   const st=atkState(cs,n),c1=cs[0],s1=S[c1.src];
+  // 내용이 같은 음성 찾기: sameAs[k] = k번째와 똑같은 더 앞 번호(없으면 -1)
+  const fp=s1.atkFp||[],sameAs=[];for(let k=0;k<n;k++){let m=-1;for(let q=0;q<k;q++)if(fp[k]&&fp[k]===fp[q]&&fp[k][0]!=='?'){m=q;break;}sameAs.push(m);}
+  const allSame=n>1&&sameAs.slice(1).every(x=>x>=0);
   const stop=()=>{if(atkAud){try{atkAud.pause();}catch(e){}atkAud=null;}};
   modal(b=>{
-    b.append(h('h3',null,'음성 고르기'),h('p','hint',`이 영상에는 음성이 ${n}개 들어 있습니다. ▶로 들어 보고 쓸 것만 켜세요. 보통 1번에는 전체 소리가, 나머지에는 게임·마이크 등이 따로 들어 있어서 모두 켜면 같은 소리가 겹쳐 들립니다. 나중에 다시 열어 바꿀 수 있습니다.`));
+    b.append(h('h3',null,'음성 고르기'));
+    if(allSame){const w=h('p','hint');w.style.cssText='border:1px solid var(--danger);border-radius:8px;padding:8px 10px;color:var(--text)';
+      w.textContent=`이 영상의 음성 ${n}개는 내용이 모두 똑같습니다. 녹화할 때 소리가 트랙별로 나뉘지 않아서, 나눠도 같은 소리만 ${n}번 나옵니다. OBS라면 오디오 믹서의 ⚙ → "고급 오디오 속성"에서 게임 소리·마이크마다 넣을 트랙을 따로 체크하고(예: 1번 전체, 2번 게임, 3번 마이크) 다시 녹화해야 따로 쓸 수 있습니다.`;b.append(w);}
+    else b.append(h('p','hint',`이 영상에는 음성이 ${n}개 들어 있습니다. ▶로 들어 보고 쓸 것만 켜세요. 2번 이후의 음성을 켜면 1번(기본)은 자동으로 꺼집니다 — 1번에는 보통 전체 소리가 들어 있어 함께 켜면 같은 소리가 겹칩니다.`));
     const boxes2=[];
     for(let k=0;k<n;k++){const cb=h('input');cb.type='checkbox';cb.checked=st[k];boxes2.push(cb);
+      cb.onchange=()=>{if(k>0&&cb.checked)boxes2[0].checked=false;                                  // 따로 넣은 음성이 있으면 기본 음성은 뺀다
+        if(!boxes2.some(x=>x.checked))boxes2[0].checked=true;};
       const pv=h('button','mini','▶ 들어 보기');pv.onclick=()=>{const was=atkAud&&atkAud._k===k;stop();document.querySelectorAll('#box .atkpv').forEach(x=>x.textContent='▶ 들어 보기');if(was)return;
         const src=k===0?s1:S[s1.atk[k-1]];if(!src)return;const a=new Audio(src.url);a._k=k;a.currentTime=Math.min(Math.max(0,c1.in+Math.max(0,Math.min(dur(c1)-.1,t-c1.start))*c1.speed),Math.max(0,src.duration-.5));a.volume=.9;a.play().catch(()=>{});
         a.onended=()=>{pv.textContent='▶ 들어 보기';};atkAud=a;pv.textContent='■ 멈춤';};pv.classList.add('atkpv');
-      const r=row(`음성 ${k+1}`+(k===0?' (기본)':''),cb,pv);b.append(r);}
+      const r=row(`음성 ${k+1}`+(k===0?' (기본)':''),cb,pv);
+      if(sameAs[k]>=0){const tg=h('span','val',`${sameAs[k]+1}번과 같은 소리`);tg.style.cssText='color:var(--danger);min-width:auto;margin-left:8px';r.append(tg);}
+      b.append(r);}
     const a=h('div','acts'),one=h('button',null,'원래대로 (1번만)'),cn=h('button',null,'취소'),ok=h('button','primary','적용');
     one.title='나눠 놓은 음성을 모두 지우고 처음 상태로 되돌립니다';
     one.onclick=()=>{stop();closeModal();atkApply(cs,boxes2.map((x,i)=>i===0));};
@@ -4319,6 +4334,10 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.10.6','2026-12-13','음성 고르기: 기본 음성 자동 끄기 · 같은 음성 알림',[
+    '음성 고르기에서 2번 이후의 음성을 켜면 1번(기본) 음성이 자동으로 꺼짐: 따로 넣은 음성이 기본 소리와 겹쳐 들리지 않음 (필요하면 1번을 다시 켤 수 있음)',
+    '내용이 똑같은 음성을 알려 줌: 음성끼리 비교해 "1번과 같은 소리"라고 표시하고, 모두 같으면 나눌 수 없는 이유와 OBS에서 트랙별로 소리를 나눠 녹화하는 방법을 안내'
+  ]],
   ['1.10.5','2026-12-13','음성 고르기 · 겹침 수정 · 다시 합치기',[
     '음성 나누기가 "음성 고르기" 창으로 바뀜: 영상에 든 음성을 ▶로 하나씩 들어 보고 쓸 것만 켬. 꺼 둔 음성은 타임라인에 놓이지 않음',
     '같은 소리가 겹쳐 들리던 문제 수정: 이전에는 1번(보통 전체 소리)을 그대로 둔 채 나머지를 모두 얹어서 소리가 겹쳤음. 이제 고른 음성만 재생되고, 1번을 끄면 영상에 딸린 원래 소리가 음소거됨',

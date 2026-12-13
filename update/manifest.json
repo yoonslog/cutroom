@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.10.5",
+  "version": "1.10.6",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "음성 고르기 · 겹침 수정 · 다시 합치기"
+    "notes": "음성 고르기: 기본 음성 자동 끄기 · 같은 음성 알림"
   }
 }
