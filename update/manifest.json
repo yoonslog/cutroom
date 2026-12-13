@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.10.6",
+  "version": "1.10.7",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "음성 고르기: 기본 음성 자동 끄기 · 같은 음성 알림"
+    "notes": "따로 켠 음성을 기본 소리에서 빼기 (울림 제거)"
   }
 }

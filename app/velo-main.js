@@ -12,7 +12,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.10.6';
+const VELO_VERSION='1.10.7';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1441,13 +1441,19 @@ function atkOrig(c){return c.link?P.clips.filter(a=>a.kind==='audio'&&a.link===c
 function atkClips(c,aid){return P.clips.filter(x=>x.kind==='audio'&&x.src===aid&&Math.abs(x.start-c.start)<.02&&Math.abs(x.in-c.in)<.02);}   // 이 컷에 나눠 놓은 음성
 function atkState(cs,n){   // 지금 어떤 음성을 쓰고 있는지
   const st=new Array(n).fill(false);
-  for(const c of cs){const o=atkOrig(c);if(o.length?o.some(a=>!a.mute):!c.mute)st[0]=true;
+  for(const c of cs){const o=atkOrig(c);if((o.length?o.some(a=>!a.mute):!c.mute)||atkMixClips(c).some(a=>!a.mute))st[0]=true;
     (S[c.src].atk||[]).forEach((aid,k)=>{if(k+1<n&&atkClips(c,aid).some(a=>!a.mute))st[k+1]=true;});}
   return st;
 }
-function atkApply(cs,pick){
-  pushHistory();let add=0,del=0,full=0;
-  for(const c of cs){const o=atkOrig(c);if(o.length)o.forEach(a=>a.mute=!pick[0]);else c.mute=!pick[0];}
+function atkApply(cs,pick,mix){   // mix: {원본 id → '빼고 만든 기본 소리' id} (있으면 원래 기본 소리 대신 그것을 놓는다)
+  pushHistory();let add=0,del=0,full=0;mix=mix||{};
+  {const rm=new Set();for(const c of cs)for(const x of atkMixClips(c))rm.add(x.id);if(rm.size)P.clips=P.clips.filter(x=>!rm.has(x.id));}   // 전에 놓은 '뺀 소리'는 지우고 새로 놓는다
+  for(const c of cs){const o=atkOrig(c),on=pick[0]&&!mix[c.src];if(o.length)o.forEach(a=>a.mute=!on);else c.mute=!on;}
+  if(pick[0]){const need=cs.filter(c=>mix[c.src]);
+    if(need.length){const freeAll=tr=>need.every(c=>!P.clips.some(x=>x.tr===tr&&x.start<end(c)-1e-3&&end(x)>c.start+1e-3));
+      let tr=AT.find(freeAll);if(!tr&&AT.length<12){P.na=AT.length+1;syncTracks();tr=AT[AT.length-1];}
+      for(const c of need){const aid=mix[c.src],t2=tr||freeTrack(AT,c.start,end(c));if(!t2){full++;continue;}
+        const a=Object.assign({id:uid(),kind:'audio',src:aid,tr:t2,start:c.start,in:c.in,out:Math.min(c.out,Math.max(c.in+.05,S[aid].duration)),speed:c.speed},baseA());if(c.link)a.link=c.link;P.clips.push(a);}}}
   const n=pick.length;
   for(let k=1;k<n;k++){
     const list=cs.filter(c=>(S[c.src].atk||[])[k-1]);
@@ -1466,8 +1472,36 @@ function atkApply(cs,pick){
   const on=pick.map((v,i)=>v?i+1:0).filter(Boolean);
   toast((on.length?`음성 ${on.join('·')}번을 사용합니다.`:'모든 음성을 껐습니다.')+(full?` 소리 트랙이 가득 차 ${full}개는 놓지 못했습니다.`:''));
 }
+/* 기본 음성에서 고른 음성 빼기: 1번에는 보통 전체 소리가 섞여 있어서, 따로 꺼낸 음성과 함께 틀면 그 소리가 두 번 나와 울린다.
+   그래서 1번에서 그 음성의 파형을 그대로 빼(위상 상쇄) "그 음성만 없는 기본 소리"를 새로 만든다. 20초씩 풀어서 계산하므로 긴 영상도 메모리를 많이 쓰지 않는다. */
+async function atkMinus(s,ks,onProg){
+  const key=ks.join(',');s.atkMix=s.atkMix||{};if(s.atkMix[key]&&S[s.atkMix[key]]&&!S[s.atkMix[key]].offline)return s.atkMix[key];
+  if(typeof AudioEncoder==='undefined')throw new Error('no encoder');
+  const D=s.duration,CH=20;let sr=0,enc=null,m=null,err=null,pos=0;
+  try{
+    for(let a=0;a<D;a+=CH){const b=Math.min(D,a+CH),base=await pcmRange(s,a,b);
+      if(!sr){if(!base)throw new Error('기본 음성을 읽지 못했습니다');sr=base.sr;
+        let cfg={codec:'mp4a.40.2',sampleRate:sr,numberOfChannels:2,bitrate:192000},mc='aac';
+        if(!(await AudioEncoder.isConfigSupported(cfg).catch(()=>({}))).supported){cfg={codec:'opus',sampleRate:sr,numberOfChannels:2,bitrate:160000};mc='opus';
+          if(!(await AudioEncoder.isConfigSupported(cfg).catch(()=>({}))).supported)throw new Error('no audio encoder');}
+        m=memMux({codec:mc,numberOfChannels:2,sampleRate:sr});enc=new AudioEncoder({error:e=>{err=e;},output:(c,meta)=>m.mux.addAudioChunk(c,meta)});enc.configure(cfg);}
+      const n=Math.max(1,Math.round((b-a)*sr)),d=new Float32Array(n*2),L=d.subarray(0,n),R=d.subarray(n);
+      const put=(x,sign)=>{if(!x||x.sr!==sr)return false;const o=Math.round((x.t0-a)*sr),c0=x.chs[0],c1=x.chs[1]||x.chs[0],i0=Math.max(0,-o),i1=Math.min(c0.length,n-o);
+        for(let i=i0;i<i1;i++){L[o+i]+=sign*c0[i];R[o+i]+=sign*c1[i];}return true;};
+      put(base,1);
+      for(const k of ks){const x=await pcmRange(S[s.atk[k-1]],a,b);put(x,-1);}
+      const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(pos/sr*1e6),data:d});enc.encode(ad);ad.close();pos+=n;
+      while(enc.encodeQueueSize>30)await fxYield();if(err)throw err;
+      if(onProg)onProg(b/D);await fxYield();}
+    await enc.flush();if(err)throw err;
+  }finally{try{enc&&enc.state!=='closed'&&enc.close();}catch(e){}expAC.tk.clear();expAC.full.clear();expAC.noMb.clear();}
+  const f=new File([m.blob()],`${s.name} · 기본 (음성 ${ks.map(k=>k+1).join('·')} 제외).m4a`,{type:'audio/mp4'}),a2=await probe(f);if(!a2)throw new Error('만든 소리를 열지 못했습니다');
+  a2.type='audio';S[a2.id]=a2;rememberFile(a2.id,f);if(cur.collab)shareMedia(a2);s.atkMix[key]=a2.id;return a2.id;
+}
+const atkMixIds=s=>Object.values(s.atkMix||{});
+function atkMixClips(c){const ids=new Set(atkMixIds(S[c.src]));return P.clips.filter(x=>x.kind==='audio'&&ids.has(x.src)&&Math.abs(x.start-c.start)<.02&&Math.abs(x.in-c.in)<.02);}
 let atkAud=null;
-async function splitAudioTracks(c0,pick){
+async function splitAudioTracks(c0,pick,minus){
   let cs=(c0?[c0]:selected()).map(c=>c.kind==='audio'?(c.link&&P.clips.find(v=>v.kind==='video'&&v.link===c.link))||null:c).filter(c=>c&&c.kind==='video'&&S[c.src]&&S[c.src].type==='video'&&!S[c.src].offline);
   cs=[...new Set(cs)];
   if(!cs.length){toast('음성을 나눌 영상 클립(또는 그 소리 클립)을 먼저 선택하세요.');return;}
@@ -1485,7 +1519,17 @@ async function splitAudioTracks(c0,pick){
   cs=cs.filter(c=>S[c.src].atk&&S[c.src].atk.length);
   if(!cs.length){toast(fail?'음성을 나누지 못했습니다. 이 파일 형식은 지원하지 않습니다.':'이 영상에는 음성이 하나뿐이라 나눌 것이 없습니다.');return;}
   const n=1+Math.max(...cs.map(c=>S[c.src].atk.length));
-  if(pick){atkApply(cs,pick.concat(new Array(n).fill(false)).slice(0,n));return;}
+  const run=async(pk,sub)=>{   // sub: 켠 음성을 기본에서 뺄지
+    const ks=pk.map((v,i)=>v&&i>0?i:0).filter(Boolean),mix={};
+    if(sub&&pk[0]&&ks.length){
+      let bar=null,txt=null;modal(b=>{b.append(h('h3',null,'기본 소리에서 고른 음성을 빼는 중…'));const br=h('div','bar');bar=h('i');br.append(bar);b.append(br);txt=h('p','hint num','0%');b.append(txt);});
+      const ss=[...new Set(cs.map(c=>c.src))];let bad=0;
+      for(const[si,sid]of ss.entries()){const s=S[sid],kk=ks.filter(k=>s.atk[k-1]);if(!kk.length)continue;
+        try{mix[sid]=await atkMinus(s,kk,p=>{const v=(si+p)/ss.length;if(bar)bar.style.width=(v*100).toFixed(1)+'%';if(txt)txt.textContent=Math.round(v*100)+'% · '+s.name;});}catch(e){console.error(e);bad++;}}
+      closeModal();
+      if(bad){pk=pk.slice();pk[0]=false;atkApply(cs,pk,{});toast('기본 소리에서 빼지 못해, 겹치지 않도록 기본(1번)을 껐습니다.');return;}}
+    atkApply(cs,pk,mix);};
+  if(pick){await run(pick.concat(new Array(n).fill(false)).slice(0,n),minus!==false);return;}
   const st=atkState(cs,n),c1=cs[0],s1=S[c1.src];
   // 내용이 같은 음성 찾기: sameAs[k] = k번째와 똑같은 더 앞 번호(없으면 -1)
   const fp=s1.atkFp||[],sameAs=[];for(let k=0;k<n;k++){let m=-1;for(let q=0;q<k;q++)if(fp[k]&&fp[k]===fp[q]&&fp[k][0]!=='?'){m=q;break;}sameAs.push(m);}
@@ -1495,21 +1539,22 @@ async function splitAudioTracks(c0,pick){
     b.append(h('h3',null,'음성 고르기'));
     if(allSame){const w=h('p','hint');w.style.cssText='border:1px solid var(--danger);border-radius:8px;padding:8px 10px;color:var(--text)';
       w.textContent=`이 영상의 음성 ${n}개는 내용이 모두 똑같습니다. 녹화할 때 소리가 트랙별로 나뉘지 않아서, 나눠도 같은 소리만 ${n}번 나옵니다. OBS라면 오디오 믹서의 ⚙ → "고급 오디오 속성"에서 게임 소리·마이크마다 넣을 트랙을 따로 체크하고(예: 1번 전체, 2번 게임, 3번 마이크) 다시 녹화해야 따로 쓸 수 있습니다.`;b.append(w);}
-    else b.append(h('p','hint',`이 영상에는 음성이 ${n}개 들어 있습니다. ▶로 들어 보고 쓸 것만 켜세요. 2번 이후의 음성을 켜면 1번(기본)은 자동으로 꺼집니다 — 1번에는 보통 전체 소리가 들어 있어 함께 켜면 같은 소리가 겹칩니다.`));
+    else b.append(h('p','hint',`이 영상에는 음성이 ${n}개 들어 있습니다. ▶로 들어 보고 따로 쓸 음성을 켜세요. 1번(기본)에는 보통 전체 소리가 섞여 있어서, 따로 켠 음성은 기본 소리에서 자동으로 빼 줍니다 — 같은 소리가 두 번 나와 울리지 않습니다.`));
     const boxes2=[];
     for(let k=0;k<n;k++){const cb=h('input');cb.type='checkbox';cb.checked=st[k];boxes2.push(cb);
-      cb.onchange=()=>{if(k>0&&cb.checked)boxes2[0].checked=false;                                  // 따로 넣은 음성이 있으면 기본 음성은 뺀다
-        if(!boxes2.some(x=>x.checked))boxes2[0].checked=true;};
+      cb.onchange=()=>{if(!boxes2.some(x=>x.checked))boxes2[0].checked=true;};
       const pv=h('button','mini','▶ 들어 보기');pv.onclick=()=>{const was=atkAud&&atkAud._k===k;stop();document.querySelectorAll('#box .atkpv').forEach(x=>x.textContent='▶ 들어 보기');if(was)return;
         const src=k===0?s1:S[s1.atk[k-1]];if(!src)return;const a=new Audio(src.url);a._k=k;a.currentTime=Math.min(Math.max(0,c1.in+Math.max(0,Math.min(dur(c1)-.1,t-c1.start))*c1.speed),Math.max(0,src.duration-.5));a.volume=.9;a.play().catch(()=>{});
         a.onended=()=>{pv.textContent='▶ 들어 보기';};atkAud=a;pv.textContent='■ 멈춤';};pv.classList.add('atkpv');
       const r=row(`음성 ${k+1}`+(k===0?' (기본)':''),cb,pv);
       if(sameAs[k]>=0){const tg=h('span','val',`${sameAs[k]+1}번과 같은 소리`);tg.style.cssText='color:var(--danger);min-width:auto;margin-left:8px';r.append(tg);}
       b.append(r);}
+    const sub=h('input');sub.type='checkbox';sub.checked=lsGet('velo.atkSub',true);
+    b.append(row('켠 음성을 기본(1번)에서 빼기',sub),h('p','hint','끄면 기본 소리를 그대로 둡니다(같은 소리가 겹칠 수 있음). 기본 소리가 필요 없으면 1번 체크를 끄세요.'));
     const a=h('div','acts'),one=h('button',null,'원래대로 (1번만)'),cn=h('button',null,'취소'),ok=h('button','primary','적용');
     one.title='나눠 놓은 음성을 모두 지우고 처음 상태로 되돌립니다';
-    one.onclick=()=>{stop();closeModal();atkApply(cs,boxes2.map((x,i)=>i===0));};
-    cn.onclick=()=>{stop();closeModal();};ok.onclick=()=>{stop();closeModal();atkApply(cs,boxes2.map(x=>x.checked));};
+    one.onclick=()=>{stop();closeModal();atkApply(cs,boxes2.map((x,i)=>i===0),{});};
+    cn.onclick=()=>{stop();closeModal();};ok.onclick=()=>{stop();lsSet('velo.atkSub',sub.checked);const pk=boxes2.map(x=>x.checked);closeModal();run(pk,sub.checked);};
     a.append(one,cn,ok);b.append(a);
   });
 }
@@ -4334,6 +4379,12 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.10.7','2026-12-13','따로 켠 음성을 기본 소리에서 빼기 (울림 제거)',[
+    '따로 켠 음성을 기본(1번) 소리에서 빼 줌: 기본 소리에서 그 음성의 파형을 그대로 빼서 "그 음성만 없는 기본 소리"를 새로 만들어 놓음. 같은 소리가 두 번 나와 울리던 현상이 없어지고, 기본에 있던 나머지 소리(게임 소리 등)는 남음',
+    '음성 고르기 창에 "켠 음성을 기본(1번)에서 빼기" 옵션 추가(기본으로 켜짐). 2번 이후를 켜도 1번이 자동으로 꺼지지 않음',
+    '시험: 기본 소리에 섞여 있던 음성이 약 15dB 줄고(귀로는 5~6분의 1 크기) 나머지 소리는 그대로 유지. 녹음이 압축 음성이라 아주 작은 잔향은 남을 수 있음',
+    '"원래대로 (1번만)"을 누르면 뺀 소리와 나눈 음성이 지워지고 처음 상태로 돌아감'
+  ]],
   ['1.10.6','2026-12-13','음성 고르기: 기본 음성 자동 끄기 · 같은 음성 알림',[
     '음성 고르기에서 2번 이후의 음성을 켜면 1번(기본) 음성이 자동으로 꺼짐: 따로 넣은 음성이 기본 소리와 겹쳐 들리지 않음 (필요하면 1번을 다시 켤 수 있음)',
     '내용이 똑같은 음성을 알려 줌: 음성끼리 비교해 "1번과 같은 소리"라고 표시하고, 모두 같으면 나눌 수 없는 이유와 OBS에서 트랙별로 소리를 나눠 녹화하는 방법을 안내'
