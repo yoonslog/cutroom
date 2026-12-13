@@ -471,7 +471,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.10.4';
+const VELO_VERSION='1.10.5';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1890,32 +1890,72 @@ async function extractAudioTracks(s,onProg){   // → 두 번째 음성부터의
     out.push(m.blob());}
   return {count:ats.length,blobs:out};
 }
-async function splitAudioTracks(c0){
-  let cs=(c0?[c0]:selected()).map(c=>c.kind==='audio'&&c.link?P.clips.find(v=>v.kind==='video'&&v.link===c.link)||c:c).filter(c=>c&&S[c.src]&&S[c.src].type==='video'&&!S[c.src].offline);
+/* 음성 고르기: 영상에 든 음성을 모두 꺼낸 뒤, 어떤 음성을 쓸지 고른다. 다시 열어 바꾸면 언제든 합치거나(원래대로) 다른 조합으로 바꿀 수 있다. */
+function atkOrig(c){return c.link?P.clips.filter(a=>a.kind==='audio'&&a.link===c.link&&a.src===c.src):[];}          // 첫 번째 음성(영상에 딸린 소리 클립)
+function atkClips(c,aid){return P.clips.filter(x=>x.kind==='audio'&&x.src===aid&&Math.abs(x.start-c.start)<.02&&Math.abs(x.in-c.in)<.02);}   // 이 컷에 나눠 놓은 음성
+function atkState(cs,n){   // 지금 어떤 음성을 쓰고 있는지
+  const st=new Array(n).fill(false);
+  for(const c of cs){const o=atkOrig(c);if(o.length?o.some(a=>!a.mute):!c.mute)st[0]=true;
+    (S[c.src].atk||[]).forEach((aid,k)=>{if(k+1<n&&atkClips(c,aid).some(a=>!a.mute))st[k+1]=true;});}
+  return st;
+}
+function atkApply(cs,pick){
+  pushHistory();let add=0,del=0,full=0;
+  for(const c of cs){const o=atkOrig(c);if(o.length)o.forEach(a=>a.mute=!pick[0]);else c.mute=!pick[0];}
+  const n=pick.length;
+  for(let k=1;k<n;k++){
+    const list=cs.filter(c=>(S[c.src].atk||[])[k-1]);
+    if(!pick[k]){for(const c of list){const ex=atkClips(c,S[c.src].atk[k-1]);if(ex.length){const ids=new Set(ex.map(x=>x.id));P.clips=P.clips.filter(x=>!ids.has(x.id));del+=ex.length;}}continue;}
+    const need=list.filter(c=>{const ex=atkClips(c,S[c.src].atk[k-1]);ex.forEach(a=>a.mute=false);return !ex.length;});if(!need.length)continue;
+    // 같은 음성은 모든 컷을 한 트랙에 모은다. 겹치지 않는 트랙을 찾고, 없으면 트랙을 새로 만든다(다른 클립 위에 겹쳐 놓지 않는다)
+    const freeAll=tr=>need.every(c=>!P.clips.some(x=>x.tr===tr&&x.start<end(c)-1e-3&&end(x)>c.start+1e-3));
+    let tr=AT.find(freeAll);
+    if(!tr&&AT.length<12){P.na=AT.length+1;syncTracks();tr=AT[AT.length-1];}
+    for(const c of need){const aid=S[c.src].atk[k-1];let t2=tr||freeTrack(AT,c.start,end(c));
+      if(!t2){if(AT.length<12){P.na=AT.length+1;syncTracks();t2=AT[AT.length-1];}else{full++;continue;}}
+      const a=Object.assign({id:uid(),kind:'audio',src:aid,tr:t2,start:c.start,in:c.in,out:Math.min(c.out,Math.max(c.in+.05,S[aid].duration)),speed:c.speed},baseA());
+      if(c.link)a.link=c.link;P.clips.push(a);add++;}
+  }
+  refresh(true);
+  const on=pick.map((v,i)=>v?i+1:0).filter(Boolean);
+  toast((on.length?`음성 ${on.join('·')}번을 사용합니다.`:'모든 음성을 껐습니다.')+(full?` 소리 트랙이 가득 차 ${full}개는 놓지 못했습니다.`:''));
+}
+let atkAud=null;
+async function splitAudioTracks(c0,pick){
+  let cs=(c0?[c0]:selected()).map(c=>c.kind==='audio'?(c.link&&P.clips.find(v=>v.kind==='video'&&v.link===c.link))||null:c).filter(c=>c&&c.kind==='video'&&S[c.src]&&S[c.src].type==='video'&&!S[c.src].offline);
   cs=[...new Set(cs)];
   if(!cs.length){toast('음성을 나눌 영상 클립(또는 그 소리 클립)을 먼저 선택하세요.');return;}
   if(!window.Mp4Muxer){toast('이 브라우저에서는 음성 나누기를 쓸 수 없습니다.');return;}
-  let made=0,none=0,fail=0;const srcs=[...new Set(cs.map(c=>c.src))];
-  let bar=null,txt=null;modal(b=>{b.append(h('h3',null,'음성 나누는 중…'));const br=h('div','bar');bar=h('i');br.append(bar);b.append(br);txt=h('p','hint num','0%');b.append(txt);});
-  const got={};
-  for(const[si,sid]of srcs.entries()){const s=S[sid];
-    if(s.atk&&s.atk.every(id=>S[id]&&!S[id].offline)){got[sid]=s.atk;continue;}
-    try{const r=await extractAudioTracks(s,p=>{const v=(si+p)/srcs.length;if(bar)bar.style.width=(v*100).toFixed(1)+'%';if(txt)txt.textContent=Math.round(v*100)+'% · '+s.name;});
-      if(r.count<=1||!r.blobs.length){none++;got[sid]=[];continue;}
-      const ids=[];for(const[k,b]of r.blobs.entries()){const f=new File([b],`${s.name} · 음성 ${k+2}.m4a`,{type:'audio/mp4'}),a=await probe(f);if(!a)continue;a.type='audio';S[a.id]=a;rememberFile(a.id,f);if(cur.collab)shareMedia(a);ids.push(a.id);}
-      s.atk=ids;got[sid]=ids;
-    }catch(e){console.error(e);fail++;got[sid]=[];}}
-  closeModal();
-  const todo=cs.filter(c=>got[c.src]&&got[c.src].length);
-  if(todo.length){pushHistory();
-    for(const c of todo)for(const[k,aid]of got[c.src].entries()){
-      if(P.clips.some(x=>x.kind==='audio'&&x.src===aid&&Math.abs(x.start-c.start)<.01&&Math.abs(x.in-c.in)<.01))continue;   // 이미 나눠 놓은 것은 다시 만들지 않는다
-      let tr=freeTrack(AT,c.start,end(c));if(!tr){if(AT.length<12){P.na=AT.length+1;syncTracks();tr=AT[AT.length-1];}else tr=AT[AT.length-1];}
-      const a=Object.assign({id:uid(),kind:'audio',src:aid,tr,start:c.start,in:c.in,out:Math.min(c.out,S[aid].duration),speed:c.speed},baseA());
-      if(c.link)a.link=c.link;P.clips.push(a);made++;}
-    refresh(true);}
-  toast(made?`음성 ${made}개를 소리 트랙에 나눠 놓았습니다. 트랙마다 볼륨을 따로 조절하거나 지울 수 있습니다.`+(none?` (음성이 하나뿐인 영상 ${none}개는 그대로 둠)`:'')
-    :fail?'음성을 나누지 못했습니다. 이 파일 형식은 지원하지 않습니다.':none?'이 영상에는 음성이 하나뿐이라 나눌 것이 없습니다.':'이미 나눠 놓은 음성입니다.');
+  let fail=0;const srcs=[...new Set(cs.map(c=>c.src))];
+  if(srcs.some(sid=>!(S[sid].atk&&S[sid].atk.every(id=>S[id]&&!S[id].offline)))){
+    let bar=null,txt=null;modal(b=>{b.append(h('h3',null,'음성을 꺼내는 중…'));const br=h('div','bar');bar=h('i');br.append(bar);b.append(br);txt=h('p','hint num','0%');b.append(txt);});
+    for(const[si,sid]of srcs.entries()){const s=S[sid];
+      if(s.atk&&s.atk.every(id=>S[id]&&!S[id].offline))continue;
+      try{const r=await extractAudioTracks(s,p=>{const v=(si+p)/srcs.length;if(bar)bar.style.width=(v*100).toFixed(1)+'%';if(txt)txt.textContent=Math.round(v*100)+'% · '+s.name;});
+        const ids=[];for(const[k,b]of r.blobs.entries()){const f=new File([b],`${s.name} · 음성 ${k+2}.m4a`,{type:'audio/mp4'}),a=await probe(f);if(!a)continue;a.type='audio';S[a.id]=a;rememberFile(a.id,f);if(cur.collab)shareMedia(a);ids.push(a.id);}
+        s.atk=ids;
+      }catch(e){console.error(e);fail++;s.atk=[];}}
+    closeModal();}
+  cs=cs.filter(c=>S[c.src].atk&&S[c.src].atk.length);
+  if(!cs.length){toast(fail?'음성을 나누지 못했습니다. 이 파일 형식은 지원하지 않습니다.':'이 영상에는 음성이 하나뿐이라 나눌 것이 없습니다.');return;}
+  const n=1+Math.max(...cs.map(c=>S[c.src].atk.length));
+  if(pick){atkApply(cs,pick.concat(new Array(n).fill(false)).slice(0,n));return;}
+  const st=atkState(cs,n),c1=cs[0],s1=S[c1.src];
+  const stop=()=>{if(atkAud){try{atkAud.pause();}catch(e){}atkAud=null;}};
+  modal(b=>{
+    b.append(h('h3',null,'음성 고르기'),h('p','hint',`이 영상에는 음성이 ${n}개 들어 있습니다. ▶로 들어 보고 쓸 것만 켜세요. 보통 1번에는 전체 소리가, 나머지에는 게임·마이크 등이 따로 들어 있어서 모두 켜면 같은 소리가 겹쳐 들립니다. 나중에 다시 열어 바꿀 수 있습니다.`));
+    const boxes2=[];
+    for(let k=0;k<n;k++){const cb=h('input');cb.type='checkbox';cb.checked=st[k];boxes2.push(cb);
+      const pv=h('button','mini','▶ 들어 보기');pv.onclick=()=>{const was=atkAud&&atkAud._k===k;stop();document.querySelectorAll('#box .atkpv').forEach(x=>x.textContent='▶ 들어 보기');if(was)return;
+        const src=k===0?s1:S[s1.atk[k-1]];if(!src)return;const a=new Audio(src.url);a._k=k;a.currentTime=Math.min(Math.max(0,c1.in+Math.max(0,Math.min(dur(c1)-.1,t-c1.start))*c1.speed),Math.max(0,src.duration-.5));a.volume=.9;a.play().catch(()=>{});
+        a.onended=()=>{pv.textContent='▶ 들어 보기';};atkAud=a;pv.textContent='■ 멈춤';};pv.classList.add('atkpv');
+      const r=row(`음성 ${k+1}`+(k===0?' (기본)':''),cb,pv);b.append(r);}
+    const a=h('div','acts'),one=h('button',null,'원래대로 (1번만)'),cn=h('button',null,'취소'),ok=h('button','primary','적용');
+    one.title='나눠 놓은 음성을 모두 지우고 처음 상태로 되돌립니다';
+    one.onclick=()=>{stop();closeModal();atkApply(cs,boxes2.map((x,i)=>i===0));};
+    cn.onclick=()=>{stop();closeModal();};ok.onclick=()=>{stop();closeModal();atkApply(cs,boxes2.map(x=>x.checked));};
+    a.append(one,cn,ok);b.append(a);
+  });
 }
 function detachAudio(c){
   if(!c||c.kind!=='video'||c.link||!S[c.src]||S[c.src].type!=='video')return;
@@ -2852,7 +2892,7 @@ function panelEffects(el){
   const d2=h('div','fxItem');d2.append(h('span',null,'영상에서 오디오 분리'));const a2=h('button','mini','적용');
   a2.onclick=()=>{const c=selected().find(c=>c.kind==='video'&&!c.link);if(!c){toast('소리가 붙어 있는 영상 클립을 선택하세요. 새로 넣은 영상은 이미 분리되어 있습니다.');return;}detachAudio(c);};
   d2.append(a2);sec3.append(d2);
-  {const d3=h('div','fxItem');d3.append(h('span',null,'음성 나누기 (음성이 여러 개인 영상)'));const a3=h('button','mini','적용');a3.onclick=()=>splitAudioTracks();d3.append(a3);sec3.append(d3);}
+  {const d3=h('div','fxItem');d3.append(h('span',null,'음성 나누기 · 고르기 (음성이 여러 개인 영상)'));const a3=h('button','mini','적용');a3.onclick=()=>splitAudioTracks();d3.append(a3);sec3.append(d3);}
   el.append(sec3);
   const sec4=section('내 애니메이션');
   const sv=h('button','primary','＋ 선택한 클립의 움직임 저장');sv.onclick=saveAnimPreset;
@@ -3791,7 +3831,7 @@ const MIMES=[['video/mp4;codecs=avc1.640028,mp4a.40.2','mp4'],['video/mp4;codecs
 function supported(){const out=[];if(!window.MediaRecorder||!cv.captureStream)return out;
   for(const[m,x]of MIMES){try{if(MediaRecorder.isTypeSupported(m)&&!out.find(o=>o.ext===x))out.push({mime:m,ext:x});}catch(e){}}return out;}
 function modal(build){const b=$('box');b.textContent='';b.style.width='';build(b);if(!exporting){const x=h('button','x ghost','✕');x.title='닫기';x.setAttribute('aria-label','닫기');x.onclick=closeModal;b.append(x);}$('modal').classList.add('show');}
-function closeModal(){$('modal').classList.remove('show');}
+function closeModal(){$('modal').classList.remove('show');if(atkAud){try{atkAud.pause();}catch(e){}atkAud=null;}}
 function sel2(opts,v){const s=h('select');for(const[a,n]of opts){const o=h('option',null,n);o.value=a;s.append(o);}s.value=v;return s;}
 function openExport(){
   setPlaying(false);if(total<=0){toast('타임라인이 비어 있습니다. 먼저 클립을 넣어 주세요.');return;}
@@ -4629,7 +4669,7 @@ function clipMenu(c,at){
     {n:'재생 헤드에서 자르기',k:kl('cutE'),f:cutAtPlayhead},{n:'삭제',k:kl('del'),f:()=>delSelected(false),cls:'danger'},{n:'잔물결 삭제',k:kl('rippleDel'),f:()=>delSelected(true)},null);
   if(c.kind==='text')items.push({n:'화면에서 글 고치기',k:kl('editText'),f:()=>editOnCanvas(c.id)});
   if(c.kind==='video'&&!c.link&&S[c.src]&&S[c.src].type==='video')items.push({n:'오디오 분리',k:kl('detach'),f:()=>detachAudio(c)});
-  if(S[c.src]&&S[c.src].type==='video'&&(c.kind==='video'||c.kind==='audio'))items.push({n:'음성 나누기 (음성이 여러 개일 때)',f:()=>splitAudioTracks(c)});
+  if(S[c.src]&&S[c.src].type==='video'&&(c.kind==='video'||c.kind==='audio'))items.push({n:'음성 나누기 · 고르기 (음성이 여러 개일 때)',f:()=>splitAudioTracks(c)});
   if(c.link||sel.length>=2)items.push({n:c.link?'연결 해제':'연결',k:kl('link'),f:toggleLink});
   if(!isGen(c))items.push({n:'속도 / 지속 시간…',k:kl('speed'),f:speedDialog});
   if(isVis(c))items.push({n:'교차 디졸브 넣기',k:kl('trans'),f:()=>applyTransition('dissolve','in')});
@@ -4738,6 +4778,12 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.10.5','2026-12-13','음성 고르기 · 겹침 수정 · 다시 합치기',[
+    '음성 나누기가 "음성 고르기" 창으로 바뀜: 영상에 든 음성을 ▶로 하나씩 들어 보고 쓸 것만 켬. 꺼 둔 음성은 타임라인에 놓이지 않음',
+    '같은 소리가 겹쳐 들리던 문제 수정: 이전에는 1번(보통 전체 소리)을 그대로 둔 채 나머지를 모두 얹어서 소리가 겹쳤음. 이제 고른 음성만 재생되고, 1번을 끄면 영상에 딸린 원래 소리가 음소거됨',
+    '다시 합치기: 같은 창을 다시 열어 조합을 바꾸거나 "원래대로 (1번만)"을 누르면 나눠 놓은 음성이 지워지고 처음 상태로 돌아감',
+    '나눈 음성은 같은 번호끼리 한 트랙에 모으고, 다른 클립이 있는 자리에는 놓지 않음(빈 트랙이 없으면 새 트랙을 만듦)'
+  ]],
   ['1.10.4','2026-12-13','음성 나누기 속도 수정',[
     '음성 나누기가 긴 영상에서 몇 분씩 걸려 끝나지 않은 것처럼 보이던 문제 수정: 음성 조각을 하나씩 따로 읽던 것을, 파일을 한 번만 훑으며 모든 음성을 동시에 꺼내도록 변경 (25분·음성 3개 시험 영상: 3분 이상 → 7.6초)',
     '나눈 음성이 긴 영상의 뒤쪽(20분 지점)에서도 원래 소리와 함께 정상 재생되는 것을 확인'

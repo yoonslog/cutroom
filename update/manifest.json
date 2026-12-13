@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.10.4",
+  "version": "1.10.5",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "음성 나누기 속도 수정"
+    "notes": "음성 고르기 · 겹침 수정 · 다시 합치기"
   }
 }
