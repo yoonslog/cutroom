@@ -12,7 +12,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.10.7';
+const VELO_VERSION='1.11.0';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1367,7 +1367,7 @@ function scrub(e){
   const mv=ev=>at(ev),up=()=>{busy--;if(gl)gl.remove();removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);
 }
-function refresh(panels){relayout();renderTimeline();if(panels)renderPanels();updBtns();}
+function refresh(panels){relayout();renderTimeline();if(panels)renderPanels();updBtns();atkAutoScan();}
 function setTool(k){tool=k;renderTools();$('tlInner').className='t'+k;cv.classList.toggle('type',k==='T');}
 
 /* ================= 편집 명령 ================= */
@@ -1446,7 +1446,7 @@ function atkState(cs,n){   // 지금 어떤 음성을 쓰고 있는지
   return st;
 }
 function atkApply(cs,pick,mix){   // mix: {원본 id → '빼고 만든 기본 소리' id} (있으면 원래 기본 소리 대신 그것을 놓는다)
-  pushHistory();let add=0,del=0,full=0;mix=mix||{};
+  pushHistory();let add=0,del=0,full=0;mix=mix||{};for(const c of cs){c.atkDone=true;atkSeen()[c.id]=1;}
   {const rm=new Set();for(const c of cs)for(const x of atkMixClips(c))rm.add(x.id);if(rm.size)P.clips=P.clips.filter(x=>!rm.has(x.id));}   // 전에 놓은 '뺀 소리'는 지우고 새로 놓는다
   for(const c of cs){const o=atkOrig(c),on=pick[0]&&!mix[c.src];if(o.length)o.forEach(a=>a.mute=!on);else c.mute=!on;}
   if(pick[0]){const need=cs.filter(c=>mix[c.src]);
@@ -1500,6 +1500,74 @@ async function atkMinus(s,ks,onProg){
 }
 const atkMixIds=s=>Object.values(s.atkMix||{});
 function atkMixClips(c){const ids=new Set(atkMixIds(S[c.src]));return P.clips.filter(x=>x.kind==='audio'&&ids.has(x.src)&&Math.abs(x.start-c.start)<.02&&Math.abs(x.in-c.in)<.02);}
+async function atkExtractSrc(s,onProg){
+  const r=await extractAudioTracks(s,onProg),ids=[];
+  for(const[k,b]of r.blobs.entries()){const f=new File([b],`${s.name} · 음성 ${k+2}.m4a`,{type:'audio/mp4'}),a=await probe(f);if(!a)continue;a.type='audio';S[a.id]=a;rememberFile(a.id,f);if(cur.collab)shareMedia(a);ids.push(a.id);}
+  s.atk=ids;s.atkFp=r.fps||[];return ids;
+}
+/* 작품을 다시 열었을 때: 전에 꺼내 둔 음성 파일을 이름으로 다시 찾는다(같은 음성을 또 꺼내지 않게) */
+function atkRecover(s){
+  if(!s||s.atk)return;const ids=[];
+  for(let k=2;k<10;k++){const x=Object.values(S).find(v=>v.type==='audio'&&!v.offline&&v.name===`${s.name} · 음성 ${k}`);if(!x)break;ids.push(x.id);}
+  if(ids.length)s.atk=ids;
+}
+/* 음성끼리의 관계를 소리로 판단한다(6초씩 세 군데):
+   · 포함: 1번에서 k번을 빼면 소리가 뚜렷이 줄어든다 → 1번 안에 k번이 섞여 있다
+   · 모두 포함: 포함된 음성을 다 빼면 1번에 남는 것이 거의 없다 → 1번은 전체를 섞은 소리일 뿐이므로 꺼도 잃는 소리가 없다 */
+async function atkAnalyze(s){
+  const n=s.atk.length+1,fp=s.atkFp||[],dup=[];for(let k=0;k<n;k++){let m=false;for(let q=0;q<k;q++)if(fp[k]&&fp[k]===fp[q]&&fp[k][0]!=='?')m=true;dup.push(m);}
+  const D=s.duration,W=Math.min(6,D),wins=[.2,.5,.8].map(p=>clamp(p*D-W/2,0,Math.max(0,D-W)));let E1=0;const Ek=new Array(n).fill(0),Ed=new Array(n).fill(0),keep=[];
+  try{
+    for(const a of wins){const base=await pcmRange(s,a,a+W);if(!base)continue;const b0=base.chs[0],sr=base.sr,row={b0,ks:[]};
+      for(let i=0;i<b0.length;i++)E1+=b0[i]*b0[i];
+      for(let k=1;k<n;k++){if(dup[k]){row.ks.push(null);continue;}const x=await pcmRange(S[s.atk[k-1]],a,a+W);if(!x||x.sr!==sr){row.ks.push(null);continue;}
+        const c0=x.chs[0],o=Math.round((x.t0-base.t0)*sr),m=Math.min(b0.length,c0.length+o);let ek=0,ed=0;
+        for(let i=Math.max(0,o);i<m;i++){const v=c0[i-o];ek+=v*v;const d=b0[i]-v;ed+=d*d;}
+        for(let i=0;i<Math.max(0,o);i++)ed+=b0[i]*b0[i];for(let i=m;i<b0.length;i++)ed+=b0[i]*b0[i];
+        Ek[k]+=ek;Ed[k]+=ed;row.ks.push({c0,o});}
+      keep.push(row);}
+    const K=[];for(let k=1;k<n;k++)if(!dup[k]&&Ek[k]>1e-9&&Ed[k]<E1-.5*Ek[k])K.push(k);
+    let Er=0;for(const row of keep){const b0=row.b0;for(let i=0;i<b0.length;i++){let v=b0[i];for(const k of K){const x=row.ks[k-1];if(x){const j=i-x.o;if(j>=0&&j<x.c0.length)v-=x.c0[j];}}Er+=v*v;}}
+    const covered=K.length>0&&E1>1e-9&&Er<.03*E1;
+    return {pick:[!covered,...dup.slice(1).map(d=>!d)],minus:covered?[]:K,covered,dup};
+  }finally{expAC.tk.clear();expAC.full.clear();expAC.noMb.clear();}
+}
+/* 영상을 타임라인에 넣으면, 음성이 여러 개 든 영상은 자동으로 음성별 소리 클립으로 나눠 놓는다 */
+const atkBusy=new Set();
+const atkSeen=()=>cur?(cur.atkSeen||(cur.atkSeen={})):{};
+async function atkAuto(sid){
+  const s=S[sid];if(!s||s.type!=='video'||s.offline||s.atkN===1||atkBusy.has(sid)||!window.Mp4Muxer||!lsGet('velo.atkAuto',true)||fastExp||exporting)return;
+  const fresh=()=>P.clips.filter(c=>c.kind==='video'&&c.src===sid&&!c.atkDone&&!atkSeen()[c.id]);
+  if(!fresh().length)return;
+  atkBusy.add(sid);const proj=cur;
+  try{
+    atkRecover(s);
+    if(!s.atk){
+      let n=1;const f=await srcFile(s);
+      try{await mp4Audio(f,1);n=2;}catch(e){let mp4=true;try{await mp4Audio(f,0);}catch(e2){mp4=false;}
+        if(!mp4&&/\.(mkv|webm|mov)$/i.test(s.fname||s.name||'')){try{const x=await mbInput(s);n=(await x.input.getAudioTracks()).length;}catch(e3){n=1;}}}
+      if(n<2){s.atkN=1;return;}
+      toast(`'${s.name}'에 음성이 여러 개 있어 음성별로 나누는 중…`);
+      await atkExtractSrc(s,p=>{if(p<1&&Math.round(p*100)%20===0)toast(`음성 나누는 중… ${Math.round(p*100)}%`);});
+      if(cur!==proj)return;
+      if(!s.atk.length){s.atkN=1;return;}
+    }
+    if(!s.atkPlan)s.atkPlan=await atkAnalyze(s);
+    if(cur!==proj)return;
+    const pl=s.atkPlan,mix={};
+    if(pl.pick[0]&&pl.minus.length){try{mix[sid]=await atkMinus(s,pl.minus);}catch(e){console.error(e);}}
+    if(cur!==proj)return;
+    const cs=fresh();if(!cs.length)return;
+    const pick=pl.pick.slice();if(pl.pick[0]&&pl.minus.length&&!mix[sid])pick[0]=false;
+    if(pick.every((v,i)=>i===0?v:!v)){for(const c of cs){c.atkDone=true;atkSeen()[c.id]=1;}toast(`'${s.name}'의 음성 ${pick.length}개는 모두 같은 소리라 나누지 않았습니다.`);return;}   // 음성이 모두 같은 소리: 나눌 것이 없다
+    atkApply(cs,pick,mix);
+    toast(pl.covered?`음성 ${pick.length}개를 음성별로 나눠 놓았습니다. 1번은 나머지를 모두 섞은 소리라 꺼 두었습니다(겹쳐 울리지 않게).`
+      :pl.minus.length?`음성을 음성별로 나눠 놓았습니다. 따로 나온 음성 ${pl.minus.map(k=>k+1).join('·')}번은 기본 소리에서 뺐습니다.`
+      :`음성 ${pick.filter(Boolean).length}개를 음성별로 나눠 놓았습니다.`);
+  }catch(e){console.error(e);}
+  finally{atkBusy.delete(sid);}
+}
+function atkAutoScan(){if(!P||!cur||!lsGet('velo.atkAuto',true))return;const seen=new Set();for(const c of P.clips)if(c.kind==='video'&&!c.atkDone&&!seen.has(c.src)){seen.add(c.src);atkAuto(c.src);}}
 let atkAud=null;
 async function splitAudioTracks(c0,pick,minus){
   let cs=(c0?[c0]:selected()).map(c=>c.kind==='audio'?(c.link&&P.clips.find(v=>v.kind==='video'&&v.link===c.link))||null:c).filter(c=>c&&c.kind==='video'&&S[c.src]&&S[c.src].type==='video'&&!S[c.src].offline);
@@ -1507,13 +1575,12 @@ async function splitAudioTracks(c0,pick,minus){
   if(!cs.length){toast('음성을 나눌 영상 클립(또는 그 소리 클립)을 먼저 선택하세요.');return;}
   if(!window.Mp4Muxer){toast('이 브라우저에서는 음성 나누기를 쓸 수 없습니다.');return;}
   let fail=0;const srcs=[...new Set(cs.map(c=>c.src))];
+  for(const sid of srcs)atkRecover(S[sid]);
   if(srcs.some(sid=>!(S[sid].atk&&S[sid].atk.every(id=>S[id]&&!S[id].offline)))){
     let bar=null,txt=null;modal(b=>{b.append(h('h3',null,'음성을 꺼내는 중…'));const br=h('div','bar');bar=h('i');br.append(bar);b.append(br);txt=h('p','hint num','0%');b.append(txt);});
     for(const[si,sid]of srcs.entries()){const s=S[sid];
       if(s.atk&&s.atk.every(id=>S[id]&&!S[id].offline))continue;
-      try{const r=await extractAudioTracks(s,p=>{const v=(si+p)/srcs.length;if(bar)bar.style.width=(v*100).toFixed(1)+'%';if(txt)txt.textContent=Math.round(v*100)+'% · '+s.name;});
-        const ids=[];for(const[k,b]of r.blobs.entries()){const f=new File([b],`${s.name} · 음성 ${k+2}.m4a`,{type:'audio/mp4'}),a=await probe(f);if(!a)continue;a.type='audio';S[a.id]=a;rememberFile(a.id,f);if(cur.collab)shareMedia(a);ids.push(a.id);}
-        s.atk=ids;s.atkFp=r.fps||[];
+      try{await atkExtractSrc(s,p=>{const v=(si+p)/srcs.length;if(bar)bar.style.width=(v*100).toFixed(1)+'%';if(txt)txt.textContent=Math.round(v*100)+'% · '+s.name;});
       }catch(e){console.error(e);fail++;s.atk=[];}}
     closeModal();}
   cs=cs.filter(c=>S[c.src].atk&&S[c.src].atk.length);
@@ -1551,6 +1618,8 @@ async function splitAudioTracks(c0,pick,minus){
       b.append(r);}
     const sub=h('input');sub.type='checkbox';sub.checked=lsGet('velo.atkSub',true);
     b.append(row('켠 음성을 기본(1번)에서 빼기',sub),h('p','hint','끄면 기본 소리를 그대로 둡니다(같은 소리가 겹칠 수 있음). 기본 소리가 필요 없으면 1번 체크를 끄세요.'));
+    const au=h('input');au.type='checkbox';au.checked=lsGet('velo.atkAuto',true);au.onchange=()=>lsSet('velo.atkAuto',au.checked);
+    b.append(row('영상을 넣을 때 자동으로 음성 나누기',au));
     const a=h('div','acts'),one=h('button',null,'원래대로 (1번만)'),cn=h('button',null,'취소'),ok=h('button','primary','적용');
     one.title='나눠 놓은 음성을 모두 지우고 처음 상태로 되돌립니다';
     one.onclick=()=>{stop();closeModal();atkApply(cs,boxes2.map((x,i)=>i===0),{});};
@@ -2847,6 +2916,7 @@ async function openProject(rec,isNew){
   cur={id:rec.id,name:rec.name,owner:rec.owner,collab:!!rec.collab,members:rec.members||[],createdAt:rec.createdAt,demo:!!rec.demo,thumb:rec.thumb||null};
   P=clone(rec.P||{clips:[]});P.off=P.off||{};P.fps=P.fps||30;P.clips=(P.clips||[]).map(c=>c.kind==='text'?normText(c):c);
   W=P.w||rec.w||1920;H=P.h||rec.h||1080;
+  cur.atkSeen={};for(const c of P.clips)if(c.kind==='video')cur.atkSeen[c.id]=1;   // 이미 편집해 둔 작품의 영상은 자동 음성 나누기 대상에서 뺀다(새로 넣는 영상만)
   hist.length=0;fut.length=0;selIds=new Set();selId=null;t=0;srcId=null;topTab='src';botTab='proj';gfxTab='edit';
   $('home').hidden=true;$('app').hidden=false;$('pname').value=cur.name;$('saveState').textContent='불러오는 중…';
   await loadMediaFor(rec);
@@ -4379,6 +4449,12 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.11.0','2026-12-15','음성이 여러 개인 영상 자동 나누기',[
+    '음성이 여러 개 든 영상을 타임라인에 넣으면 자동으로 음성별 소리 클립으로 나눠 놓음 (음성 고르기를 따로 누르지 않아도 됨)',
+    '겹쳐 울리지 않도록 음성끼리의 관계를 소리로 판단: 1번이 나머지를 모두 섞은 소리면 1번을 꺼 두고, 1번에 일부만 섞여 있으면 그 음성을 1번에서 빼고, 서로 다른 소리면 모두 켜 둠. 내용이 똑같은 음성은 나누지 않음',
+    '이미 편집해 둔 작품의 영상은 건드리지 않고 새로 넣는 영상에만 적용. 실행 취소로 되돌릴 수 있고, 음성 고르기 창에서 조합을 바꾸거나 "영상을 넣을 때 자동으로 음성 나누기"를 끌 수 있음',
+    '작품을 다시 열었을 때 전에 꺼내 둔 음성을 다시 찾아 써서 같은 음성을 또 꺼내지 않음'
+  ]],
   ['1.10.7','2026-12-13','따로 켠 음성을 기본 소리에서 빼기 (울림 제거)',[
     '따로 켠 음성을 기본(1번) 소리에서 빼 줌: 기본 소리에서 그 음성의 파형을 그대로 빼서 "그 음성만 없는 기본 소리"를 새로 만들어 놓음. 같은 소리가 두 번 나와 울리던 현상이 없어지고, 기본에 있던 나머지 소리(게임 소리 등)는 남음',
     '음성 고르기 창에 "켠 음성을 기본(1번)에서 빼기" 옵션 추가(기본으로 켜짐). 2번 이후를 켜도 1번이 자동으로 꺼지지 않음',

@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.10.7",
+  "version": "1.11.0",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "따로 켠 음성을 기본 소리에서 빼기 (울림 제거)"
+    "notes": "음성이 여러 개인 영상 자동 나누기"
   }
 }
