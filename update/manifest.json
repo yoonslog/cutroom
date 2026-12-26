@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "음성이 여러 개인 영상 자동 나누기"
+    "notes": "트랙 효과 27종 (매드무비용 플래시·흔들림·글리치 등)"
   }
 }

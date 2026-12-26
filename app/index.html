@@ -217,7 +217,7 @@ body.picking #cv{cursor:crosshair}
 .th-rz{position:absolute;left:0;right:0;bottom:-3px;height:6px;cursor:ns-resize;z-index:5}
 .th-rz:hover{background:#4f8cff88}
 .clip.video{background:#24597d} .clip.image,.clip.sample{background:var(--c-still)} .clip.text{background:var(--c-text)}
-.clip.shape{background:#c98a2e} .clip.adj{background:var(--c-adj)} .clip.audio{background:#1f4a66}
+.clip.shape{background:#c98a2e} .clip.adj{background:var(--c-adj)} .clip.adj.tfx{background:linear-gradient(90deg,#f2c14e,#e8743b)} .clip.audio{background:#1f4a66}
 .clip.audio.music{background:#3f5f20}
 .clip.sel{border-color:#fff;box-shadow:0 0 0 1px #4c9bff, inset 0 0 0 1px #fff}
 .clip .lb{padding:1px 7px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;text-shadow:0 1px 2px #0008;position:relative}
@@ -471,7 +471,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.11.0';
+const VELO_VERSION='1.12.0';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -1360,11 +1360,79 @@ function drawBody(c,u,alpha,o){
     ctx.save();outer(ctx,o);ctx.globalAlpha=alpha;ctx.drawImage(oc,0,0,W,H);ctx.restore();}
   if(!o.noBox){const s2=sc*ts;boxes.set(c.id,{x:cx+(ax-bw/2)*s2,y:cy+(ay-bh/2)*s2,w:bw*s2,h:bh*s2});}
 }
+/* ================= 트랙 효과 (매드무비용): 타임라인에 클립처럼 놓으면 그 구간 동안 아래 트랙의 화면 전체에 걸린다 =================
+   효과 함수는 (g, 아래 화면 그림, 너비, 높이, 진행 0~1, 지난 시간, 길이, 세기, 색, 주기)를 받는다. 미리보기 카드와 실제 화면이 같은 함수를 쓴다. */
+const tfxR=i=>{const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x);};
+const tfxTmp=document.createElement('canvas'),tfxTc=tfxTmp.getContext('2d');let tfxNoise=null;
+function tfxGrain(){if(tfxNoise)return tfxNoise;const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d'),im=g.createImageData(256,256);
+  for(let i=0;i<im.data.length;i+=4){const v=Math.floor(tfxR(i*.37)*255);im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255;}g.putImageData(im,0,0);return tfxNoise=c;}
+const tfxFill=(g,w,hh,col,a)=>{if(a<=0)return;g.save();g.globalAlpha=Math.min(1,a);g.fillStyle=col;g.fillRect(0,0,w,hh);g.restore();};
+const tfxRedraw=(g,sn,w,hh,dx,dy,sc,rot,flt)=>{g.save();g.fillStyle='#000';g.fillRect(0,0,w,hh);g.translate(w/2+dx,hh/2+dy);if(rot)g.rotate(rot);g.scale(sc,sc);if(flt){try{g.filter=flt;}catch(e){}}g.drawImage(sn,-w/2,-hh/2,w,hh);g.restore();};
+const TFX=[
+ ['flashW','화이트 플래시 (번쩍 → 사라짐)',.6,(g,sn,w,hh,p,u,d,S)=>{const k=(1-p)*(1-p);g.save();g.globalCompositeOperation='lighter';g.globalAlpha=Math.min(1,k*.6*S);try{g.filter=`blur(${(hh*.02).toFixed(1)}px)`;}catch(e){}g.drawImage(sn,0,0,w,hh);g.restore();tfxFill(g,w,hh,'#fff',k*S);}],
+ ['flashIO','화이트 인·아웃 (밝아졌다 돌아옴)',.8,(g,sn,w,hh,p,u,d,S)=>tfxFill(g,w,hh,'#fff',Math.pow(Math.sin(Math.PI*p),1.5)*S)],
+ ['flashB','블랙 플래시 (암전 → 돌아옴)',.5,(g,sn,w,hh,p,u,d,S)=>tfxFill(g,w,hh,'#000',(1-p)*(1-p)*S)],
+ ['dark','암전 인·아웃',1,(g,sn,w,hh,p,u,d,S)=>tfxFill(g,w,hh,'#000',Math.pow(Math.sin(Math.PI*p),1.2)*S)],
+ ['flashC','컬러 플래시',.6,(g,sn,w,hh,p,u,d,S,col)=>{g.save();g.globalCompositeOperation='screen';g.globalAlpha=Math.min(1,(1-p)*(1-p)*S);g.fillStyle=col;g.fillRect(0,0,w,hh);g.restore();}],
+ ['strobe','스트로브 (번쩍번쩍)',1,(g,sn,w,hh,p,u,d,S,col,per)=>{const f=Math.floor(u/Math.max(.03,per/2));if(f%2===0)tfxFill(g,w,hh,'#fff',(1-p*.7)*.85*S);}],
+ ['glow','글로우 (빛 번짐)',1.2,(g,sn,w,hh,p,u,d,S)=>{const k=Math.sin(Math.PI*Math.min(1,p*1.4))*(1-p*.3);g.save();g.globalCompositeOperation='lighter';g.globalAlpha=Math.min(1,k*.75*S);try{g.filter=`blur(${(hh*.035).toFixed(1)}px) brightness(1.2)`;}catch(e){}g.drawImage(sn,0,0,w,hh);g.restore();}],
+ ['impact','임팩트 프레임 (반전 번쩍)',.45,(g,sn,w,hh,p,u,d,S)=>{if(u<.1){tfxRedraw(g,sn,w,hh,0,0,1.04,0,'invert(1) contrast(1.6) grayscale(1)');}else{const q=(p-.22)/.78;tfxRedraw(g,sn,w,hh,0,0,1+.04*(1-q),0,null);tfxFill(g,w,hh,'#fff',(1-q)*(1-q)*S);}}],
+ ['shake','화면 흔들림 (충격)',.6,(g,sn,w,hh,p,u,d,S)=>{const k=(1-p)*(1-p)*S,f=Math.floor(u*60);tfxRedraw(g,sn,w,hh,(tfxR(f)-.5)*w*.05*k,(tfxR(f+91)-.5)*hh*.06*k,1+.06*Math.min(1,k),(tfxR(f+37)-.5)*.03*k,null);}],
+ ['shakeLong','지진 (계속 흔들림)',2,(g,sn,w,hh,p,u,d,S)=>{const k=Math.min(1,p*6,(1-p)*6)*S,f=Math.floor(u*60);tfxRedraw(g,sn,w,hh,(tfxR(f)-.5)*w*.025*k,(tfxR(f+91)-.5)*hh*.03*k,1+.04*Math.min(1,k),0,null);}],
+ ['zoomP','줌 펀치 (확 당겼다 돌아옴)',.5,(g,sn,w,hh,p,u,d,S)=>{const k=1-ease(p);tfxRedraw(g,sn,w,hh,0,0,1+.28*k*S,0,k>.05?`blur(${(k*hh*.006).toFixed(1)}px)`:null);}],
+ ['zoomIn','서서히 줌 인',3,(g,sn,w,hh,p,u,d,S)=>tfxRedraw(g,sn,w,hh,0,0,1+.16*p*S,0,null)],
+ ['zoomOut','서서히 줌 아웃',3,(g,sn,w,hh,p,u,d,S)=>tfxRedraw(g,sn,w,hh,0,0,1+.16*(1-p)*S,0,null)],
+ ['pulse','비트 펄스 (쿵 · 쿵)',2,(g,sn,w,hh,p,u,d,S,col,per)=>{const b=(u%per)/per,k=Math.exp(-b*6);tfxRedraw(g,sn,w,hh,0,0,1+.07*k*S,0,null);tfxFill(g,w,hh,'#fff',k*.18*S);}],
+ ['spinIn','회전 줌 (빙글 → 정지)',.6,(g,sn,w,hh,p,u,d,S)=>{const k=1-ease(p);tfxRedraw(g,sn,w,hh,0,0,1+.5*k*S,-k*.5*S,k>.05?`blur(${(k*hh*.008).toFixed(1)}px)`:null);}],
+ ['rgb','RGB 분리 (색수차)',.7,(g,sn,w,hh,p,u,d,S)=>{const k=(1-p)*S,o=w*.018*k+w*.004*Math.sin(u*40)*k;
+    if(tfxTmp.width!==sn.width||tfxTmp.height!==sn.height){tfxTmp.width=sn.width;tfxTmp.height=sn.height;}
+    g.save();g.fillStyle='#000';g.fillRect(0,0,w,hh);g.globalCompositeOperation='lighter';
+    for(const[c2,dx]of [['#ff0000',-o],['#00ff00',0],['#0000ff',o]]){tfxTc.globalCompositeOperation='source-over';tfxTc.drawImage(sn,0,0,tfxTmp.width,tfxTmp.height);tfxTc.globalCompositeOperation='multiply';tfxTc.fillStyle=c2;tfxTc.fillRect(0,0,tfxTmp.width,tfxTmp.height);g.drawImage(tfxTmp,dx,0,w,hh);}
+    g.restore();}],
+ ['glitch','글리치 (화면 깨짐)',.6,(g,sn,w,hh,p,u,d,S)=>{const f=Math.floor(u*18),k=Math.min(1,(1-p)*1.6)*S,n=9;
+    for(let i=0;i<n;i++){if(tfxR(f*13+i)>.55*k+.1&&k<1.4)continue;const y=tfxR(f*7+i*3)*hh,bh=hh*(.03+tfxR(f+i*17)*.1),dx=(tfxR(f*5+i)-.5)*w*.14*k,sy=y/hh*sn.height,sh=bh/hh*sn.height;
+      g.drawImage(sn,0,sy,sn.width,sh,dx,y,w,bh);}
+    g.save();g.globalCompositeOperation='screen';g.globalAlpha=.35*Math.min(1,k);g.fillStyle=tfxR(f)>.5?'#00e5ff':'#ff2bd6';g.fillRect(0,tfxR(f*3)*hh,w,hh*.06);g.restore();}],
+ ['blurP','블러 펀치 (흐렸다 선명)',.6,(g,sn,w,hh,p,u,d,S)=>{const k=(1-ease(p))*S;if(k>.02)tfxRedraw(g,sn,w,hh,0,0,1+.03*k,0,`blur(${(k*hh*.035).toFixed(1)}px)`);}],
+ ['bw','흑백 (구간 동안)',2,(g,sn,w,hh,p,u,d,S)=>{const k=Math.min(1,p*8,(1-p)*8)*Math.min(1,S);tfxRedraw(g,sn,w,hh,0,0,1,0,`grayscale(${k.toFixed(2)}) contrast(${(1+.15*k).toFixed(2)})`);}],
+ ['invert','반전 (구간 동안)',.4,(g,sn,w,hh,p,u,d,S)=>tfxRedraw(g,sn,w,hh,0,0,1,0,'invert(1)')],
+ ['vign','비네트 (가장자리 어둡게)',3,(g,sn,w,hh,p,u,d,S)=>{const k=Math.min(1,p*5,(1-p)*5)*S,gr=g.createRadialGradient(w/2,hh/2,Math.min(w,hh)*.25,w/2,hh/2,Math.hypot(w,hh)*.6);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,`rgba(0,0,0,${Math.min(1,.85*k).toFixed(2)})`);g.save();g.fillStyle=gr;g.fillRect(0,0,w,hh);g.restore();}],
+ ['letter','시네마 레터박스 (위아래 검은 띠)',4,(g,sn,w,hh,p,u,d,S)=>{const k=ease(Math.min(1,u/.4,(d-u)/.4)),bh=hh*.12*k*Math.min(1.5,S);g.save();g.fillStyle='#000';g.fillRect(0,0,w,bh);g.fillRect(0,hh-bh,w,bh);g.restore();}],
+ ['leak','빛샘 (라이트 릭)',1.5,(g,sn,w,hh,p,u,d,S,col)=>{const k=Math.sin(Math.PI*p)*S,x=w*(-.2+1.4*p),gr=g.createRadialGradient(x,hh*.35,0,x,hh*.35,w*.55);gr.addColorStop(0,col);gr.addColorStop(1,'rgba(0,0,0,0)');g.save();g.globalCompositeOperation='screen';g.globalAlpha=Math.min(1,k*.9);g.fillStyle=gr;g.fillRect(0,0,w,hh);g.restore();}],
+ ['lines','집중선 (스피드 라인)',1,(g,sn,w,hh,p,u,d,S)=>{const f=Math.floor(u*24),k=Math.min(1,p*8,(1-p)*5)*S,R=Math.hypot(w,hh)/2;g.save();g.translate(w/2,hh/2);g.fillStyle='#fff';g.globalAlpha=Math.min(1,.85*k);
+    for(let i=0;i<46;i++){const a=tfxR(f*3+i)*Math.PI*2,r0=R*(.42+tfxR(f+i*7)*.3),wd=.006+tfxR(f*11+i)*.02;g.beginPath();g.moveTo(Math.cos(a)*r0,Math.sin(a)*r0);g.lineTo(Math.cos(a-wd)*R*1.1,Math.sin(a-wd)*R*1.1);g.lineTo(Math.cos(a+wd)*R*1.1,Math.sin(a+wd)*R*1.1);g.fill();}
+    g.restore();}],
+ ['shock','충격파 링',.7,(g,sn,w,hh,p,u,d,S)=>{const e=ease(p),r=Math.hypot(w,hh)*.6*e;g.save();g.globalAlpha=Math.min(1,(1-p)*S);g.strokeStyle='#fff';g.lineWidth=hh*.05*(1-p)+1;try{g.filter=`blur(${(hh*.004).toFixed(1)}px)`;}catch(e2){}g.beginPath();g.arc(w/2,hh/2,r,0,7);g.stroke();g.restore();tfxFill(g,w,hh,'#fff',Math.max(0,.5-p*3)*S);}],
+ ['grain','필름 노이즈 (그레인)',3,(g,sn,w,hh,p,u,d,S)=>{const f=Math.floor(u*24),n=tfxGrain(),sz=Math.max(128,hh*.45);g.save();g.globalCompositeOperation='overlay';g.globalAlpha=Math.min(1,.38*S);
+    const ox=-tfxR(f)*sz,oy=-tfxR(f+5)*sz;for(let y=oy;y<hh;y+=sz)for(let x=ox;x<w;x+=sz)g.drawImage(n,x,y,sz,sz);g.restore();}],
+ ['scan','스캔라인 (CRT · VHS)',3,(g,sn,w,hh,p,u,d,S)=>{g.save();g.fillStyle='#000';g.globalAlpha=Math.min(1,.28*S);const st=Math.max(2,Math.round(hh/160));for(let y=0;y<hh;y+=st*2)g.fillRect(0,y,w,st);
+    g.globalAlpha=Math.min(1,.12*S);g.fillStyle='#fff';const by=((u*.35)%1.2-.1)*hh;g.fillRect(0,by,w,hh*.07);g.restore();}],
+];
+const TFX_BY=Object.fromEntries(TFX.map(x=>[x[0],x]));
+const TFX_COL=new Set(['flashC','leak']),TFX_PER=new Set(['strobe','pulse']);
+function tfxDraw(c,u,d,a){
+  const f=TFX_BY[c.fxk];if(!f)return;
+  if(oc2.width!==cv.width||oc2.height!==cv.height){oc2.width=cv.width;oc2.height=cv.height;}
+  o2ctx.setTransform(1,0,0,1,0,0);o2ctx.clearRect(0,0,oc2.width,oc2.height);o2ctx.drawImage(cv,0,0);
+  ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
+  try{f[3](ctx,oc2,W,H,clamp(u/Math.max(.001,d),0,1),u,d,(c.fxS==null?100:c.fxS)/100*a,c.fxC||'#ffffff',clamp(c.fxP||.5,.06,4));}catch(e){}
+  ctx.restore();
+}
+function tfxPreview(k){const f=TFX_BY[k],d=Math.min(f[2],2.2);
+  return (g,w,hh,now)=>{const sn=mockPic(0),cyc=d+.7,u=now%cyc;g.drawImage(sn,0,0,w,hh);if(u>=d)return;g.save();try{f[3](g,sn,w,hh,u/d,u,d,1,k==='leak'?'#ffb45e':'#3d8bff',.5);}catch(e){}g.restore();};}
+function addTrackFx(k){
+  const f=TFX_BY[k];if(!f||!cur)return;pushHistory();
+  let tr=freeTrack(VT.slice(1),t,t+f[2]);if(!tr){if(VT.length<20){P.nv=VT.length+1;syncTracks();tr=VT[VT.length-1];}else tr=VT[VT.length-1];}
+  const c=mkClip('adj',tr,t);c.out=f[2];c.fxk=k;c.fxS=100;c.fxC=k==='leak'?'#ffb45e':k==='flashC'?'#3d8bff':'#ffffff';c.fxP=.5;
+  P.clips.push(c);selectOnly(c.id);refresh(true);draw();
+  toast(`'${f[1].split(' (')[0]}' 효과를 ${tr}에 넣었습니다. 아래 트랙의 화면에 걸립니다. 끝을 끌어 길이를 바꾸세요.`);
+}
 function prevTouch(c){return P.clips.find(p=>p.tr===c.tr&&p!==c&&p.kind!=='adj'&&Math.abs(end(p)-c.start)<2e-3)||null;}
 const TRANS=[['dissolve','교차 디졸브'],['dip','검정으로 페이드'],['white','흰색으로 페이드'],['push','밀어내기'],['slideup','위로 밀기'],
   ['wipe','닦아내기'],['iris','원형 열기'],['zoom','확대 디졸브'],['blur','흐림 디졸브'],['spin','회전']];
 function drawClip(c,u){
   const d=dur(c),ti=c.tin,to=c.tout,o={};let a=val(c,'op',u)/100,black=0,white=0;
+  if(c.kind==='adj'&&c.fxk){tfxDraw(c,u,d,a);return;}
   if(c.kind==='adj'){
     if(ti&&u<ti.dur)a*=u/ti.dur;if(to&&d-u<to.dur)a*=(d-u)/to.dur;
     o2ctx.setTransform(1,0,0,1,0,0);o2ctx.clearRect(0,0,oc2.width,oc2.height);o2ctx.drawImage(cv,0,0);
@@ -1603,6 +1671,7 @@ function snap(v,ex){
 const timeAt=e=>Math.max(0,(e.clientX-$('tlInner').getBoundingClientRect().left)/pps);
 function rowAt(y){for(const el of $('tlInner').querySelectorAll('.track[data-tr]')){const r=el.getBoundingClientRect();if(y>=r.top&&y<r.bottom)return el.dataset.tr;}return null;}
 function clipLabel(c){
+  if(c.kind==='adj'&&c.fxk)return '✨ '+((TFX_BY[c.fxk]||[0,'효과'])[1].split(' (')[0]);
   const kf=ANIM.some(p=>isAnim(c,p))?'◆ ':'',lk=c.link?'🔗 ':'';
   if(c.kind==='shape')return kf+'◼ '+(c.shape==='icon'?(ICONS2[c.icon]||['아이콘'])[0]:{bar:'진행 바',rect:'네모',circle:'원'}[c.shape]||'요소');
   if(c.kind==='text'&&c.cnt&&c.cnt.on)return kf+'🔢 '+cntText(c,c.cnt.from)+' → '+cntText(c,c.cnt.to);
@@ -1670,7 +1739,7 @@ function renderTimeline(){
   AT.forEach(mkTrack);
   for(const c of P.clips){
     const tr=tracks[c.tr];if(!tr)continue;const d=dur(c),s=S[c.src];
-    const el=h('div','clip '+c.kind+(selIds.has(c.id)?' sel':''));el.dataset.id=c.id;
+    const el=h('div','clip '+c.kind+(c.fxk?' tfx':'')+(selIds.has(c.id)?' sel':''));el.dataset.id=c.id;
     el.style.left=(c.start*pps)+'px';el.style.width=Math.max(5,d*pps-1)+'px';
     el.append(h('div','hdr'));
     if(c.kind==='audio'){if(s&&s.type==='audio')el.classList.add('music');{let wv=null;const x0=c.start*pps;tlWinFns.push((L,R)=>{const n=waveCanvas(c,s,d,L-x0,R-x0);if(n===wv)return;if(wv)wv.remove();wv=n;if(n)el.insertBefore(n,el.children[1]||null);});}
@@ -2562,6 +2631,15 @@ function panelFx(el){
   const id=c.id,C=()=>byId(id);
   const top=h('h3');top.append(document.createTextNode(clipLabel(c)));el.append(top);
   const lt=h('div','chips');linkTools(lt,c);if(lt.childNodes.length)el.append(lt);
+  if(c.kind==='adj'&&c.fxk){
+    const s=section('트랙 효과');
+    s.append(h('p','hint','이 클립이 놓인 구간 동안 아래 트랙의 화면 전체에 효과가 걸립니다. 클립 끝을 끌면 효과가 그만큼 길거나 짧아집니다.'),
+      choice('효과',TFX.map(x=>[x[0],x[1]]),()=>C().fxk,v=>{C().fxk=v;renderTimeline();}),
+      slider('세기',10,250,5,()=>C().fxS==null?100:C().fxS,v=>C().fxS=v,pct),
+      slider('길이',.1,10,.05,()=>dur(C()),v=>{C().out=C().in+v;relayout();renderTimeline();},sec));
+    if(TFX_COL.has(c.fxk))s.append(color('색',()=>C().fxC||'#ffffff',v=>C().fxC=v));
+    if(TFX_PER.has(c.fxk))s.append(slider('주기 (박자 간격)',.06,2,.01,()=>C().fxP||.5,v=>C().fxP=v,sec));
+    el.append(s);return;}
   if(isVis(c)&&c.kind!=='adj'){
     const s=section('모션');
     if(c.kind!=='text')s.append(anchorGrid(id));
@@ -3003,6 +3081,8 @@ function panelProject(el){
 }
 function panelEffects(el){
   el.append(h('p','hint','클립을 선택한 뒤 적용을 누릅니다. 세부 값은 효과 컨트롤에서 바꿉니다.'));
+  {const sec0=h('div');sec0.append(h('h3',null,'트랙 효과 (매드무비)'),h('p','hint','카드를 누르면 재생 헤드 위치의 위쪽 트랙에 효과 클립이 들어가고, 그 구간 동안 아래 화면 전체에 걸립니다. 컷이 바뀌는 순간이나 박자에 맞춰 놓아 보세요.'));
+    const g0=h('div','gal');for(const[k,n]of TFX)g0.append(drawCard(n,tfxPreview(k),()=>addTrackFx(k)));sec0.append(g0);el.append(sec0);}
   const sec1=h('div');sec1.append(h('h3',null,'비디오 전환'),h('p','hint','카드를 누르면 선택한 클립의 시작에 들어갑니다. "끝" 카드는 클립이 끝날 때 사라지는 전환입니다.'));
   {const g1=h('div','gal');for(const[k,n]of TRANS)g1.append(drawCard(n,transDraw(k,false),()=>applyTransition(k,'in')));
     for(const[k,n]of TRANS)if(k==='dissolve'||k==='dip'||k==='white')g1.append(drawCard(n+' (끝)',transDraw(k,true),()=>applyTransition(k,'out')));sec1.append(g1);}
@@ -4908,6 +4988,13 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.12.0','2026-12-26','트랙 효과 27종 (매드무비용 플래시·흔들림·글리치 등)',[
+    '트랙 효과 27종 추가 (효과 패널 맨 위 "트랙 효과 (매드무비)"): 카드를 누르면 재생 헤드 위치의 위쪽 트랙에 효과 클립이 들어가고, 그 구간 동안 아래 화면 전체에 걸림. 클립처럼 옮기고 끝을 끌어 길이를 조절',
+    '빛: 화이트 플래시(번쩍 → 사라짐), 화이트 인·아웃, 블랙 플래시, 암전 인·아웃, 컬러 플래시, 스트로브, 글로우, 빛샘, 임팩트 프레임',
+    '움직임: 화면 흔들림, 지진, 줌 펀치, 서서히 줌 인·아웃, 비트 펄스, 회전 줌, 충격파 링, 집중선',
+    '화면 질감: RGB 분리, 글리치, 블러 펀치, 흑백, 반전, 비네트, 시네마 레터박스, 필름 노이즈, 스캔라인',
+    '효과 컨트롤에서 효과 종류·세기·길이를 바꾸고, 컬러 플래시·빛샘은 색, 스트로브·비트 펄스는 박자 간격을 조절. 카드마다 움직이는 미리보기 표시, 내보낸 영상에도 그대로 들어감'
+  ]],
   ['1.11.0','2026-12-15','음성이 여러 개인 영상 자동 나누기',[
     '음성이 여러 개 든 영상을 타임라인에 넣으면 자동으로 음성별 소리 클립으로 나눠 놓음 (음성 고르기를 따로 누르지 않아도 됨)',
     '겹쳐 울리지 않도록 음성끼리의 관계를 소리로 판단: 1번이 나머지를 모두 섞은 소리면 1번을 꺼 두고, 1번에 일부만 섞여 있으면 그 음성을 1번에서 빼고, 서로 다른 소리면 모두 켜 둠. 내용이 똑같은 음성은 나누지 않음',
