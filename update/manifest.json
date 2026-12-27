@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.12.0",
+  "version": "1.12.1",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "트랙 효과 27종 (매드무비용 플래시·흔들림·글리치 등)"
+    "notes": "미리보기 크게 보기 · 작품 여러 개 선택 · 점검"
   }
 }

@@ -12,7 +12,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.12.0';
+const VELO_VERSION='1.12.1';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -329,7 +329,7 @@ function mediaFor(c){
       hp.connect(dry);dry.connect(gain);hp.connect(conv);conv.connect(wet);wet.connect(gain);hp.connect(dl);dl.connect(fb);fb.connect(dl);dl.connect(ew);ew.connect(gain);
       gain.connect(master);fx={dry,conv,wet,dl,fb,ew,size:null};}catch(e){gain=null;hp=null;fx=null;}}
     m={el,gain,hp,fx,url:s.url,isV};els.set(c.id,m);
-    if(isV&&el.requestVideoFrameCallback){m.rv=true;const mm=m,cb=(now,meta)=>{if(mm.dead)return;
+    if(isV&&el.requestVideoFrameCallback){m.rv=true;const mm=m,cb=(now,meta)=>{if(mm.dead)return;mm.fAt=performance.now();
       // 지금 있어야 할 장면(want)에서 멀리 떨어진 프레임(디코더가 잘못 내보낸 옛 장면)은 화면에 올리지 않는다
       const mt=meta&&meta.mediaTime!=null?meta.mediaTime:el.currentTime;
       if(mm.ft==null||mm.want==null||Math.abs(mt-mm.want)<=.5||(mm.rej&&now-mm.rej>1500)){mm.rej=0;cacheFrame(mm,mt,!el.paused&&!el.seeking&&mm.ft!=null);}else if(!mm.rej)mm.rej=now;
@@ -420,7 +420,7 @@ function sync(){
           if(m.seekGen!==seekGen){m.seekGen=seekGen;if(Math.abs(dv)>.25&&want<lim)el.currentTime=want;}
           if(Math.abs(el.playbackRate-c.speed*rate)>.005)el.playbackRate=c.speed*rate;
         }else if(Math.abs(dv)>(el.readyState<3?1.5:.8)&&!el.seeking&&want<lim)el.currentTime=want;
-        if(el.paused&&!el.ended&&want<lim)el.play().catch(()=>{});
+        if(el.paused&&!el.ended&&want<lim){m.playAt=performance.now();el.play().catch(()=>{});}
       }else{
         if(!el.paused)el.pause();
         if(c.kind==='video'&&Math.abs(el.currentTime-want)>.02&&!el.seeking)el.currentTime=want;
@@ -439,7 +439,7 @@ function sync(){
           if(w>=0&&Math.abs(dv)>.7&&!el.seeking&&w<lim)el.currentTime=w;
           // 컷 시각에 딱 c.in에 닿도록 속도를 정한다(늦게 출발했으면 빠르게, 원본 맨 앞이라 여유가 없으면 느리게)
           const r=clamp(si>.08?clamp((c.in-el.currentTime)/si*rate,nom*.1,nom*1.6):nom,.07,16);if(Math.abs(el.playbackRate-r)>.005)el.playbackRate=r;
-          if(el.paused&&!el.ended&&w<lim)el.play().catch(()=>{});
+          if(el.paused&&!el.ended&&w<lim){m.playAt=performance.now();el.play().catch(()=>{});}
           m.seekGen=seekGen;m.want=w;}
       }else if(!el.paused)el.pause();
     }
@@ -1140,6 +1140,8 @@ function masterClock(){
   masterId=c.id;
   if(best.m.seekGen!==seekGen)return false;              // 사용자가 옮긴 위치로 아직 이동 전
   if(el.seeking||el.paused){if(!bufSince)bufSince=now;if(now-bufSince<8000)return false;bufSince=0;return false;}
+  // 재생을 막 시작했을 때: 실제로 새 프레임이 화면에 나오기 전에는 시계를 움직이지 않는다(그림은 멈춰 있는데 시간만 가서 앞부분이 건너뛰던 문제)
+  if(best.m.rv&&best.m.playAt&&(best.m.fAt||0)<best.m.playAt&&now-best.m.playAt<900)return false;
   bufSince=0;
   const vt=c.start+(el.currentTime-c.in)/c.speed;
   return Math.min(vt,end(c)-1e-3);
@@ -1258,7 +1260,7 @@ function renderTimeline(){
       const so=h('button','th-ic ms solo'+(P.solo[tr]?' on':''),'S');so.title='솔로 (이 트랙만 듣기)';so.onclick=()=>{pushHistory();P.solo[tr]=!P.solo[tr];renderTimeline();};hd.append(mu,so);}
     hd.append(h('span','th-name',`${TRN[fam]} ${tr.slice(1)}`));
     {const L=fam==='V'?VT:AT;
-      if(tr===L[L.length-1]){const ad=h('button','th-ic','＋');ad.style.cssText='margin-left:auto;margin-right:8px;font-weight:700';ad.title=(fam==='V'?'비디오':'오디오')+' 트랙 추가';ad.onclick=e=>{e.stopPropagation();addTrack(fam);};hd.append(ad);}
+      if(tr===L[L.length-1]){const ad=h('button','th-ic','＋');ad.style.cssText='position:absolute;right:4px;top:50%;transform:translateY(-50%);font-weight:700;padding:0 5px;min-width:0';hd.style.position='relative';ad.title=(fam==='V'?'비디오':'오디오')+' 트랙 추가';ad.onclick=e=>{e.stopPropagation();addTrack(fam);};hd.append(ad);const nm=hd.querySelector('.th-name');if(nm)nm.style.marginRight='24px';}
       hd.oncontextmenu=e=>{e.preventDefault();ctxMenu(e,[{n:'비디오 트랙 추가',f:()=>addTrack('V')},{n:'오디오 트랙 추가',f:()=>addTrack('A')},null,
         {n:`맨 ${fam==='V'?'위':'아래'} 트랙(${L[L.length-1]}) 지우기`,f:()=>removeTrack(fam),off:L.length<=1}]);};}
     {hd.style.position='relative';const rz=h('div','th-rz');rz.title='끌어서 트랙 높이 조절 (두 번 누르면 기본값)';
@@ -3051,7 +3053,7 @@ async function goHome(){
   if(remoteUnsub){remoteUnsub();remoteUnsub=null;}
   fb.offs.forEach(f=>f());fb.offs=[];fbStopPeer();clearCursors();
   if(net.role){toast(net.role==='host'?'서버를 닫았습니다.':'공동 작업에서 나왔습니다.');p2pReset();}
-  dropMedia();srcVid.pause();cur=null;$('app').hidden=true;$('home').hidden=false;
+  $('monFrame').classList.remove('max');dropMedia();srcVid.pause();cur=null;$('app').hidden=true;$('home').hidden=false;
   if(store.mode!=='cloud')projects.mine=Object.values(lsGet('cutroom.projects',{}));renderHome();
 }
 const SITE_APP='https://yoonslog.github.io/cutroom/app/';
@@ -3094,18 +3096,36 @@ async function joinProject(rec){
   catch(e){toast('참여하지 못했습니다. 작품 주인에게 편집 권한을 요청하세요.');return;}
   rec=Object.assign({},rec,{members:[...(rec.members||[]),store.uid]});openProject(rec,false);
 }
+async function deleteProjectNow(rec){   // 묻지 않고 지운다(확인은 부르는 쪽에서)
+  if(store.mode==='fb'){const d=(await fb.db.ref('projects/'+rec.id).get()).val();const up={};
+    if(d&&d.owner===fb.user.uid){up['projects/'+rec.id]=null;for(const u of memList(d.members))up[`userProjects/${u}/${rec.id}`]=null;}
+    else{up[`projects/${rec.id}/members/${fb.user.uid}`]=null;up[`userProjects/${fb.user.uid}/${rec.id}`]=null;}
+    await fb.db.ref().update(up);return;}
+  if(rec.collab)await sharedDoc(rec.id).delete();else if(store.mode==='cloud')await myDoc(rec.id).delete();
+  else{const all=lsGet('cutroom.projects',{});delete all[rec.id];lsSet('cutroom.projects',all);projects.mine=Object.values(all);}
+}
 async function deleteProject(rec){
   modal(b=>{b.append(h('h3',null,`'${rec.name}' 삭제`));
     b.append(h('p','hint',rec.collab?'공동 작업 작품을 지우면 모든 참여자에게서 사라집니다. 원본 영상 파일은 그대로 남습니다.':'작품이 지워집니다. 원본 영상 파일은 그대로 남습니다.'));
     const a=h('div','acts'),c=h('button',null,'취소'),g=h('button','primary','삭제');c.onclick=closeModal;
-    g.onclick=async()=>{closeModal();try{
-      if(store.mode==='fb'){const d=(await fb.db.ref('projects/'+rec.id).get()).val();const up={};
-        if(d&&d.owner===fb.user.uid){up['projects/'+rec.id]=null;for(const u of memList(d.members))up[`userProjects/${u}/${rec.id}`]=null;}
-        else{up[`projects/${rec.id}/members/${fb.user.uid}`]=null;up[`userProjects/${fb.user.uid}/${rec.id}`]=null;}
-        await fb.db.ref().update(up);toast('삭제했습니다.');return;}
-      if(rec.collab)await sharedDoc(rec.id).delete();else if(store.mode==='cloud')await myDoc(rec.id).delete();
-      else{const all=lsGet('cutroom.projects',{});delete all[rec.id];lsSet('cutroom.projects',all);projects.mine=Object.values(all);renderHome();}
-      toast('삭제했습니다.');}catch(e){toast('삭제하지 못했습니다.');}};
+    g.onclick=async()=>{closeModal();try{await deleteProjectNow(rec);renderHome();toast('삭제했습니다.');}catch(e){toast('삭제하지 못했습니다.');}};
+    a.append(c,g);b.append(a);});
+}
+/* 내 작품 여러 개 고르기 */
+let homeSel=null;   // null: 고르기 꺼짐, Set: 고른 작품 id
+let homeShown=[];
+function homeSelMode(on){homeSel=on?(homeSel||new Set()):null;renderHome();}
+function homeSelBar(n,total){const bar=$('selBar');bar.hidden=!homeSel;bar.style.display=homeSel?'flex':'none';$('bSel').hidden=!!homeSel;if(!homeSel)return;
+  $('selCnt').textContent=`${n}개 선택`;$('selDel').disabled=!n;$('selAll').textContent=n&&n===total?'모두 해제':'모두 선택';}
+function homeSelDelete(){
+  const all=[...projects.mine,...projects.shared],recs=all.filter(r=>homeSel&&homeSel.has(r.id)),can=recs.filter(r=>projects.mine.includes(r)||r.owner===store.uid),skip=recs.length-can.length;
+  if(!can.length){toast('지울 수 있는 작품이 없습니다. 다른 사람이 만든 공동 작업은 메뉴의 "나가기"를 쓰세요.');return;}
+  modal(b=>{b.append(h('h3',null,`작품 ${can.length}개 삭제`));
+    const ul=h('p','hint',can.slice(0,8).map(r=>'· '+(r.name||'제목 없음')).join('\n')+(can.length>8?`\n… 외 ${can.length-8}개`:''));ul.style.whiteSpace='pre-line';b.append(ul);
+    b.append(h('p','hint','지운 작품은 되돌릴 수 없습니다. 원본 영상 파일은 그대로 남습니다.'+(can.some(r=>r.collab)?' 공동 작업 작품은 모든 참여자에게서 사라집니다.':'')+(skip?` 다른 사람이 만든 작품 ${skip}개는 지우지 않습니다.`:'')));
+    const a=h('div','acts'),c=h('button',null,'취소'),g=h('button','primary',`${can.length}개 삭제`);c.onclick=closeModal;
+    g.onclick=async()=>{closeModal();let ok=0,bad=0;for(const r of can){try{await deleteProjectNow(r);ok++;}catch(e){bad++;}}
+      homeSel=null;renderHome();toast(`작품 ${ok}개를 삭제했습니다.`+(bad?` ${bad}개는 지우지 못했습니다.`:''));};
     a.append(c,g);b.append(a);});
 }
 async function leaveProject(rec){
@@ -3197,6 +3217,8 @@ async function renderHome(){
   const mine=projects.mine.map(r=>({r,kind:'mine'}));
   const shared=projects.shared.map(r=>({r,kind:store.mode==='fb'?'collab':(r.members||[]).includes(store.uid)?'collab':'join'}));
   let all=[...mine,...shared].filter(x=>!q||String(x.r.name).toLowerCase().includes(q)).sort((a,b)=>(b.r.updatedAt||0)-(a.r.updatedAt||0));
+  if(homeSel){const ok=new Set(all.map(x=>x.r.id));for(const id of [...homeSel])if(!ok.has(id))homeSel.delete(id);}
+  homeSelBar(homeSel?homeSel.size:0,all.length);homeShown=all.map(x=>x.r.id);
   if(!all.length){
     const e=h('div','empty');e.innerHTML='<svg viewBox="0 0 120 100" fill="#3a404d"><rect x="18" y="38" width="84" height="52" rx="8"/><path d="M30 38l10-14h40l10 14z" fill="#4a5160"/><rect x="44" y="44" width="32" height="10" rx="4" fill="#23262e"/><path d="M60 4v14M38 10l6 10M82 10l-6 10" stroke="#4a5160" stroke-width="6" stroke-linecap="round"/></svg>';
     e.append(h('div',null,q?'검색한 작품이 없습니다':'아직 작품이 없습니다. 위의 "프로젝트 생성"으로 시작해 보세요.'));grid.append(e);return;
@@ -3215,7 +3237,9 @@ async function renderHome(){
     more.onclick=e=>{e.stopPropagation();openMenu(e,r,kind);};
     c.append(th,inf,more);
     const go=()=>store.mode==='fb'?fbOpen(r):kind==='join'?joinProject(r):openProject(r,false);
-    c.onclick=go;c.onkeydown=e=>{if(e.key==='Enter')go();};
+    const tog=()=>{if(!homeSel)homeSel=new Set();if(homeSel.has(r.id))homeSel.delete(r.id);else homeSel.add(r.id);renderHome();};
+    if(homeSel){const on=homeSel.has(r.id),pk=h('span','pick',on?'✓':'');c.classList.toggle('picked',on);c.setAttribute('aria-pressed',on);c.prepend(pk);more.hidden=true;}
+    c.onclick=e=>{if(homeSel||e.ctrlKey||e.metaKey){e.preventDefault();tog();}else go();};c.onkeydown=e=>{if(e.key==='Enter'||(homeSel&&e.key===' ')){e.preventDefault();homeSel?tog():go();}};
     grid.append(c);
   }
 }
@@ -3241,6 +3265,9 @@ $('bSearch').onclick=()=>{const q=$('q');q.hidden=!q.hidden;if(!q.hidden)q.focus
 $('q').oninput=e=>{homeQ=e.target.value;renderHome();};
 $('bRefresh').onclick=()=>{listen();toast('목록을 새로 불러왔습니다.');};
 $('bView').onclick=()=>{homeList=!homeList;renderHome();};
+$('bSel').onclick=()=>homeSelMode(true);$('selOff').onclick=()=>homeSelMode(false);
+$('selAll').onclick=()=>{if(!homeSel)return;if(homeSel.size===homeShown.length)homeSel.clear();else homeSel=new Set(homeShown);renderHome();};
+$('selDel').onclick=homeSelDelete;
 
 /* ================= 앱: 로그인 · 서버 열기(P2P 공동 작업) ================= */
 const prof=()=>fb.profile||lsGet('cutroom.profile',null);
@@ -4444,7 +4471,7 @@ function setZoom(v,ax){const sc=$('tlScroll'),old=pps,ph=t*old-sc.scrollLeft;
   if(ax==null)ax=(ph>=0&&ph<=sc.clientWidth)?ph:sc.clientWidth/2;
   const at=(sc.scrollLeft+ax)/old;pps=clamp(v,ZMIN,ZMAX);$('zoom').value=z2v(pps);renderTimeline();sc.scrollLeft=Math.max(0,at*pps-ax);tlPaintWin(true);}
 function fitZoom(){const sc=$('tlScroll');pps=clamp((sc.clientWidth-30)/Math.max(total,4),ZMIN,ZMAX);$('zoom').value=z2v(pps);renderTimeline();sc.scrollLeft=0;}
-function fitCanvas(){const st=$('stage'),aw=st.clientWidth-16,ah=st.clientHeight-16;if(aw<=0||ah<=0)return;const k=Math.min(aw/W,ah/H);cv.style.width=Math.floor(W*k)+'px';cv.style.height=Math.floor(H*k)+'px';
+function fitCanvas(){const st=$('stage'),aw=st.clientWidth-8,ah=st.clientHeight-8;if(aw<=0||ah<=0)return;const k=Math.min(aw/W,ah/H);cv.style.width=Math.floor(W*k)+'px';cv.style.height=Math.floor(H*k)+'px';
   if(!exporting&&Math.abs(wantQ()-Q)>=.25){Q=wantQ();cv.width=oc.width=oc2.width=Math.round(W*Q);cv.height=oc.height=oc2.height=Math.round(H*Q);}}
 function applySize(){Q=wantQ();cv.width=oc.width=oc2.width=Math.round(W*Q);cv.height=oc.height=oc2.height=Math.round(H*Q);P.w=W;P.h=H;fitCanvas();const o=`${W}x${H}`;
   if(![...$('res').options].some(x=>x.value===o)){const op=h('option',null,`${W}×${H}`);op.value=o;$('res').append(op);}$('res').value=o;}
@@ -4529,6 +4556,14 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.12.1','2026-12-27','미리보기 크게 보기 · 작품 여러 개 선택 · 점검',[
+    '미리보기 화면이 더 크게 보임: 기본 배치에서 프로그램 모니터가 차지하는 자리를 넓히고(같은 창에서 가로 약 13% 더 큼), 영상 둘레를 더 어둡게 하고 테두리·그림자를 넣어 영상이 또렷하게 구분됨',
+    '"⛶ 크게 보기" 추가: 미리보기를 창 가득 채워서 보고 재생·이동 버튼은 그대로 사용. ` 키로 켜고 끄고, Esc로 돌아감',
+    '첫 화면에서 작품 여러 개 고르기: "☑ 선택"을 누르거나 Ctrl+클릭으로 고르고, 모두 선택 · 선택한 작품 한 번에 삭제 (지우기 전에 목록을 보여 주고 확인)',
+    '재생을 누른 직후 그림은 멈춰 있는데 시간만 흘러 앞부분 0.3초가 건너뛰던 문제 수정: 첫 프레임이 실제로 나올 때까지 시계를 기다림',
+    '트랙 추가(＋) 버튼이 맨 위·맨 아래 트랙 이름과 겹치던 것 수정',
+    '점검: 모든 탭·패널·카드·버튼 약 200개를 차례로 눌러 보고, 가져오기·자르기·복사·붙여넣기·실행 취소·트랙 추가·재생·내보내기 창까지 돌려 오류가 없는 것을 확인'
+  ]],
   ['1.12.0','2026-12-26','트랙 효과 27종 (매드무비용 플래시·흔들림·글리치 등)',[
     '트랙 효과 27종 추가 (효과 패널 맨 위 "트랙 효과 (매드무비)"): 카드를 누르면 재생 헤드 위치의 위쪽 트랙에 효과 클립이 들어가고, 그 구간 동안 아래 화면 전체에 걸림. 클립처럼 옮기고 끝을 끌어 길이를 조절',
     '빛: 화이트 플래시(번쩍 → 사라짐), 화이트 인·아웃, 블랙 플래시, 암전 인·아웃, 컬러 플래시, 스트로브, 글로우, 빛샘, 임팩트 프레임',
@@ -4846,10 +4881,10 @@ function drawMeter(){
 let LAY=Object.assign({topH:null,leftW:null,projW:300,monLeft:false,tlTop:false},lsGet('cutroom.layout',{}));
 function applyLayout(){
   const app=$('app'),rA=document.querySelector('.rowA'),rB=document.querySelector('.rowB'),sp=$('splitH');
-  const top=LAY.topH?LAY.topH+'px':'minmax(0,1.08fr)',bot='minmax(0,1fr)';
+  const top=LAY.topH?LAY.topH+'px':'minmax(0,1.3fr)',bot='minmax(0,1fr)';
   app.style.gridTemplateRows=LAY.tlTop?`auto ${bot} 6px ${top}`:`auto ${top} 6px ${bot}`;
   $('top').style.order=0;rA.style.order=LAY.tlTop?3:1;sp.style.order=2;rB.style.order=LAY.tlTop?1:3;
-  const left=LAY.leftW?LAY.leftW+'px':'minmax(0,1fr)',mon='minmax(0,1.25fr)';
+  const left=LAY.leftW?LAY.leftW+'px':'minmax(0,1fr)',mon='minmax(0,1.6fr)';
   rA.style.gridTemplateColumns=LAY.monLeft?`${mon} 6px ${left}`:`${left} 6px ${mon}`;
   $('panelFrame').style.order=LAY.monLeft?3:1;$('splitA').style.order=2;$('monFrame').style.order=LAY.monLeft?1:3;
   rB.style.gridTemplateColumns=`${LAY.projW}px 6px 60px minmax(0,1fr)`;
@@ -4949,6 +4984,13 @@ addEventListener('message',async e=>{
 });
 $('openStudio').onclick=()=>openStudio();
 $('bStudio').onclick=()=>openStudio();
+/* 미리보기 크게 보기: 모니터를 창 가득 채운다(재생·이동 버튼은 그대로 쓴다) */
+function monMax(v){const f=$('monFrame');v=v==null?!f.classList.contains('max'):v;f.classList.toggle('max',v);$('bMonMax').textContent=v?'⛶ 원래 크기':'⛶ 크게 보기';$('bMonMax').classList.toggle('on',v);
+  requestAnimationFrame(()=>{fitCanvas();draw();});}
+$('bMonMax').onclick=()=>monMax();
+addEventListener('keydown',e=>{if(!cur)return;const tg=e.target,typing=tg&&(tg.tagName==='INPUT'||tg.tagName==='TEXTAREA'||tg.tagName==='SELECT'||tg.isContentEditable);
+  if(e.key==='Escape'&&$('monFrame').classList.contains('max')&&!$('modal').classList.contains('show')){monMax(false);return;}
+  if(e.key==='`'&&!typing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();monMax();}});
 $('bGrabThumb').onclick=async()=>{if(!cur)return;const b=await grabFrameBlob();openStudio({init:{type:'cutroom-studio-init',image:b,w:P.w||W,h:P.h||H,name:(cur.name||'작품')+' 썸네일'}});};
 /* ================= AI 연결 (MCP) : Claude 같은 AI가 이 편집기를 조작 ================= */
 const AI={ws:null,state:'off',delay:3000,timer:null};
