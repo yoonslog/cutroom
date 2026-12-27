@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.12.2",
+  "version": "1.13.0",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "앱 화면이 일부만 나오던 문제 수정"
+    "notes": "4K 내보내기 · 영상 저장고 · 공동 작업 영상 보관과 채팅"
   }
 }

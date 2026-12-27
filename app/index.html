@@ -321,6 +321,22 @@ kbd{font:11.5px var(--font);border:1px solid var(--line);border-bottom-width:2px
 #studioWrap .sbar{height:34px;flex:0 0 34px;display:flex;align-items:center;gap:10px;padding:0 10px;background:#0c0e12;border-bottom:1px solid var(--line);font-size:13px}
 #studioWrap .sbar b{color:var(--accent)}
 #studioWrap iframe{flex:1;border:0;width:100%;min-height:0;background:#14161b}
+#netInfo{color:var(--accent);font-size:12px;white-space:nowrap}
+#chatBox{position:fixed;right:16px;bottom:16px;width:320px;height:min(440px,70vh);z-index:60;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px #000a;display:flex;flex-direction:column}
+#chatBox[hidden]{display:none}
+.chd{display:flex;justify-content:space-between;align-items:center;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line)}
+#chatList{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:9px}
+.cmsg{max-width:86%;align-self:flex-start}.cmsg.me{align-self:flex-end}
+.cmsg .cw{display:flex;gap:7px;font-size:11.5px;color:var(--dim);margin-bottom:2px}.cmsg.me .cw{justify-content:flex-end}
+.cmsg .ct{background:var(--panel2);border-radius:9px;padding:6px 10px;white-space:pre-wrap;overflow-wrap:anywhere}.cmsg.me .ct{background:#1d4f4b}
+.cin{display:flex;gap:6px;padding:9px;border-top:1px solid var(--line)}.cin input{flex:1;min-width:0}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:12px}
+.vitem{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px;min-width:0}.vitem.on{border-color:var(--accent)}
+.vth{height:104px;border-radius:6px;background:#000 center/contain no-repeat;display:grid;place-items:center;color:var(--dim);position:relative}
+.vth input{position:absolute;top:6px;left:6px;width:18px;height:18px;accent-color:var(--accent)}
+.vitem .nm{margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vitem .meta{font-size:12px;color:var(--dim)}
+.vst{font-size:12px;color:var(--accent)}.vst.no{color:#ffb45e}
+.vact{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
 </style>
 </head>
 <body>
@@ -331,6 +347,7 @@ kbd{font:11.5px var(--font);border:1px solid var(--line);border-bottom-width:2px
     <div class="brand"><img src="favicon.png" alt="" style="height:22px;vertical-align:middle;margin-right:4px"><b>Ve</b>lo</div>
     <select id="aspect" aria-label="새 프로젝트 화면 비율">
       <option value="1920x1080">▭ 16:9</option>
+      <option value="3840x2160">▭ 16:9 4K</option>
       <option value="1080x1920">▯ 9:16 쇼츠</option>
       <option value="1080x1080">□ 1:1</option>
       <option value="1440x1080">▭ 4:3</option>
@@ -359,6 +376,7 @@ kbd{font:11.5px var(--font);border:1px solid var(--line);border-bottom-width:2px
     <h2>내 작품</h2>
     <input id="q" type="text" placeholder="작품 검색" aria-label="작품 검색" hidden>
     <span id="selBar" hidden style="display:none;align-items:center;gap:6px"><b id="selCnt" class="num"></b><button id="selAll">모두 선택</button><button id="selDel" class="danger">선택한 작품 삭제</button><button id="selOff">취소</button></span>
+    <button id="bVault" title="가져온 영상이 모이는 곳. 작품에서 지워도 남습니다">🎞 영상 저장고</button>
     <button class="ghost" id="bSel" title="작품을 여러 개 골라 한 번에 지우기 (Ctrl+클릭으로도 고를 수 있습니다)">☑ 선택</button>
     <button class="ghost" id="bSearch" title="검색">🔍</button>
     <button class="ghost" id="bRefresh" title="새로고침">⟳</button>
@@ -366,6 +384,7 @@ kbd{font:11.5px var(--font);border:1px solid var(--line);border-bottom-width:2px
   </div>
   <div id="projGrid"></div>
 </section>
+<div id="chatBox" hidden><div class="chd"><b>💬 채팅</b><button id="chatX" class="mini ghost" aria-label="채팅 닫기">✕</button></div><div id="chatList"></div><div class="cin"><input id="chatIn" type="text" maxlength="1000" placeholder="메시지를 입력하고 Enter" aria-label="채팅 메시지"><button id="chatGo" class="primary">보내기</button></div></div>
 
 <!-- ================= 편집기 ================= -->
 <div id="app" hidden>
@@ -374,6 +393,8 @@ kbd{font:11.5px var(--font);border:1px solid var(--line);border-bottom-width:2px
   <input id="pname" type="text" aria-label="프로젝트 이름">
   <span id="saveState"></span>
   <span id="collabBar"></span>
+  <span id="netInfo" class="num"></span>
+  <button id="bChat" hidden>💬 채팅</button>
   <button id="undo" title="Ctrl+Z">↶</button>
   <button id="redo" title="Ctrl+Shift+Z">↷</button>
   <span class="sp"></span>
@@ -387,8 +408,10 @@ kbd{font:11.5px var(--font);border:1px solid var(--line);border-bottom-width:2px
   <select id="res" aria-label="시퀀스 크기">
     <option value="1280x720">16:9 · 720p</option>
     <option value="1920x1080">16:9 · 1080p</option>
+    <option value="2560x1440">16:9 · 1440p (2K)</option>
     <option value="3840x2160">16:9 · 4K</option>
     <option value="1080x1920">9:16 · 쇼츠</option>
+    <option value="2160x3840">9:16 · 쇼츠 4K</option>
     <option value="1080x1080">1:1</option>
     <option value="1440x1080">4:3</option>
     <option value="2560x1080">21:9</option>
@@ -479,7 +502,7 @@ const oc2=document.createElement('canvas'),o2ctx=oc2.getContext('2d');
 const VT=['V1','V2','V3','V4','V5'],AT=['A1','A2','A3'];
 const IS_APP=!!window.NL_PORT||!!window.Neutralino;
 const CAN_P2P=IS_APP||!!window.CUTROOM_WEB;
-const VELO_VERSION='1.12.2';
+const VELO_VERSION='1.13.0';
 const SESSION=rid('s');
 let W=1280,H=720;
 
@@ -3022,7 +3045,7 @@ function removeSource(sid){
   const s=S[sid];if(!s)return;const n=P.clips.filter(c=>c.src===sid).length;
   pushHistory();const b=BIN();if(!b.del.includes(sid))b.del.push(sid);delete b.map[sid];
   P.clips=P.clips.filter(c=>c.src!==sid);if(srcId===sid)srcId=null;selIds.clear();selId=null;
-  refresh(true);toast(`'${s.name}'을(를) 보관함에서 지웠습니다${n?` (타임라인 클립 ${n}개 포함)`:''}. 되돌리기(Ctrl+Z)로 복구됩니다.`);
+  refresh(true);toast(`'${s.name}'을(를) 보관함에서 지웠습니다${n?` (타임라인 클립 ${n}개 포함)`:''}. 되돌리기(Ctrl+Z)로 복구되고, 영상 저장고에도 남아 있습니다.`);
 }
 function deleteFolder(fid,withFiles){
   const b=BIN(),ids=Object.keys(b.map).filter(k=>b.map[k]===fid);pushHistory();
@@ -3048,7 +3071,7 @@ function panelProject(el){
   const bar=h('div');bar.id='binBar';
   const b1=h('button',null,'가져오기'),bf=h('button',null,'＋ 폴더'),b2=h('button',binGrid?'':'on','목록'),b3=h('button',binGrid?'on':'','아이콘');
   b1.onclick=()=>pickFiles();bf.onclick=addFolder;b2.onclick=()=>{binGrid=false;renderPanels();};b3.onclick=()=>{binGrid=true;renderPanels();};
-  bar.append(b1,bf,b2,b3);el.append(bar);
+  const bv=h('button',null,'🎞 저장고');bv.title='전에 가져온 영상을 꺼내 넣기';bv.onclick=vaultDialog;bar.append(b1,bv,bf,b2,b3);el.append(bar);
   const bin=BIN(),list=h('div',binGrid?'grid':'');list.id='binList';list.dataset.fid='';
   const mkItem=s=>{
     const it=h('div','src'+(s.id===srcId?' cur':'')+(s.offline?' off':''));it.title='두 번 누르면 소스 모니터, 끌어서 타임라인에 놓기 · 폴더 위로 끌면 폴더에 들어감 · 우클릭: 삭제·이름·폴더';
@@ -3373,10 +3396,11 @@ async function rememberFile(id,f,hd){
 }
 async function recallFile(s,ask){
   let v=null;try{v=await idbDo('readonly',st=>st.get(s.id));}catch(e){}
-  if(!IS_HANDLE(v))return v;
+  if(v&&!IS_HANDLE(v))return v;
+  const bk=()=>vaultBackup(s).catch(()=>null);if(!v)return bk();
   s.handle=v;
-  try{let q=await v.queryPermission({mode:'read'});if(q!=='granted'&&ask)q=await v.requestPermission({mode:'read'});if(q==='granted')return await v.getFile();}catch(e){}
-  return null;
+  try{let q=await v.queryPermission({mode:'read'});if(q!=='granted'&&ask)q=await v.requestPermission({mode:'read'});if(q==='granted'){const f=await v.getFile();await f.slice(0,1).arrayBuffer();return f;}}catch(e){}
+  return bk();   // 원본이 없거나 읽을 허락이 없으면 저장고의 복사본을 쓴다
 }
 async function relinkHandles(){
   let n=0;for(const s of Object.values(S)){if(!s.offline||!s.handle)continue;const f=await recallFile(s,true);if(f){attach(s,f);n++;}}
@@ -3385,10 +3409,10 @@ async function relinkHandles(){
 async function pickFiles(){
   if(window.showOpenFilePicker){
     let hs;try{hs=await showOpenFilePicker({multiple:true,types:[{description:'영상·소리·사진',accept:{'video/*':['.mp4','.mov','.webm','.mkv','.m4v'],'audio/*':['.mp3','.wav','.ogg','.m4a','.aac','.flac'],'image/*':['.png','.jpg','.jpeg','.gif','.webp']}}]});}
-    catch(e){if(e&&e.name==='AbortError')return;pickFiles();return;}
+    catch(e){if(e&&e.name==='AbortError')return;$('file').click();return;}
     const fs=[];for(const hd of hs){try{const f=await hd.getFile();f._h=hd;fs.push(f);}catch(e){}}
     importFiles(fs);return;}
-  pickFiles();
+  $('file').click();
 }
 function attach(s,blob){
   s.file=blob;s.url=URL.createObjectURL(blob);s.offline=false;s.strip=null;s.peaks=null;s.noPeaks=false;
@@ -3422,8 +3446,8 @@ async function importFiles(files){
   const setP=(i,f,r)=>{const tot=(i+Math.min(1,r||0))/files.length;if(lbar)lbar.style.width=(tot*100).toFixed(1)+'%';if(ltxt)ltxt.textContent=`${Math.round(tot*100)}% · ${i+1}/${files.length}`;if(lname)lname.textContent=f.name+' ('+(f.size/1048576).toFixed(1)+'MB)';};
   for(const[fi,f]of files.entries()){setP(fi,f,0);
     const off=Object.values(S).find(s=>s.offline&&s.fname===f.name);
-    if(off){attach(off,f);rememberFile(off.id,f,f._h);relinked++;continue;}
-    const s=await probe(f,r=>setP(fi,f,r*.9));setP(fi,f,1);if(s){S[s.id]=s;added.push(s);rememberFile(s.id,f,f._h);if(!f._h&&f.size>BIG_COPY)bigNoKeep++;}else bad++;
+    if(off){attach(off,f);rememberFile(off.id,f,f._h).then(()=>vaultAdd(off));if(net.role)p2pSend({type:'have',id:off.id});relinked++;continue;}
+    const s=await probe(f,r=>setP(fi,f,r*.9));setP(fi,f,1);if(s){S[s.id]=s;added.push(s);rememberFile(s.id,f,f._h).then(()=>vaultAdd(s));if(!f._h&&f.size>BIG_COPY)bigNoKeep++;}else bad++;
   }
   if(added.length&&!P.clips.some(c=>c.kind!=='text')){
     pushHistory();
@@ -3741,18 +3765,18 @@ const prof=()=>fb.profile||lsGet('cutroom.profile',null);
 function appLogin(after){accountDialog('login',after);}
 let net={peer:null,role:null,conns:[],host:null,code:null,people:{},asked:new Set()};
 const peerOK=()=>typeof window.Peer==='function';
-function p2pReset(){clearCursors();try{net.peer&&net.peer.destroy();}catch(e){}net={peer:null,role:null,conns:[],host:null,code:null,people:{},asked:new Set()};if(cur)renderCollabBar();}
+function p2pReset(){clearCursors();p2pRx.clear();p2pWait.clear();try{net.peer&&net.peer.destroy();}catch(e){}net={peer:null,role:null,conns:[],host:null,code:null,people:{},asked:new Set()};p2pRxUi(true);chatPaint();if(cur)renderCollabBar();}
 function p2pSend(msg,except){
   try{if(net.role==='host')net.conns.forEach(c=>{if(c!==except&&c.open)c.send(msg);});
   else if(net.role==='guest'&&net.host&&net.host.open)net.host.send(msg);}catch(e){}
 }
 function p2pPeople(){p2pSend({type:'people',people:net.people});renderCollabBar();}
-async function p2pSendFile(s,to){
-  if(!s||!s.file)return;if(s.file.size>300*1048576){toast(`${s.name}: 300MB가 넘어 공유하지 않습니다. 같은 파일을 각자 가져오세요.`);return;}
+async function p2pSendFile(s,to){   // 옛 버전 앱과 함께 쓸 때만: 한 번에 통째로 보낸다
+  if(!s||!s.file)return;if(s.file.size>300*1048576){toast(`${s.name}: 상대방 앱이 옛 버전이라 300MB가 넘는 영상은 보낼 수 없습니다. 상대방 앱을 껐다 켜 달라고 해 주세요.`);return;}
   const msg={type:'file',id:s.id,meta:Object.assign({},mediaMeta().find(m=>m.id===s.id)),mime:s.file.type,buf:await s.file.arrayBuffer()};
   try{if(to)to.send(msg);else p2pSend(msg);}catch(e){}
 }
-function p2pNeedMedia(){for(const s of Object.values(S)){if(s.offline&&!net.asked.has(s.id)){net.asked.add(s.id);p2pSend({type:'need',id:s.id});}}}
+function p2pNeedMedia(){for(const s of Object.values(S)){if(s.offline&&!net.asked.has(s.id)){net.asked.add(s.id);p2pSend({type:'need',id:s.id,v:2});}}}
 function p2pHost(){
   if(!cur){toast('먼저 작품을 열어 주세요.');return;}
   if(!fb.profile&&!prof()){fb.on?fbAuthDialog('login'):appLogin(p2pHost);return;}
@@ -3760,10 +3784,10 @@ function p2pHost(){
   if(net.role){p2pDialog();return;}
   const code=String(Math.floor(100000+Math.random()*900000)),peer=new Peer('cutroom-kr-'+code,window.PEER_OPTS);
   toast('서버를 여는 중…');
-  peer.on('open',()=>{net.peer=peer;net.role='host';net.code=code;net.people={me:prof()};renderCollabBar();p2pDialog();});
+  peer.on('open',()=>{net.peer=peer;net.role='host';net.code=code;net.people={me:prof()};chatInit();renderCollabBar();p2pDialog();});
   peer.on('connection',conn=>{
     conn.on('data',d=>p2pOnData(conn,d));
-    conn.on('close',()=>{const p=net.people[conn.peer];net.conns=net.conns.filter(c=>c!==conn);delete net.people[conn.peer];p2pPeople();if(p)toast(p.name+'님이 나갔습니다.');});
+    conn.on('close',()=>{const p=net.people[conn.peer];net.conns=net.conns.filter(c=>c!==conn);p2pLost(conn);delete net.people[conn.peer];p2pPeople();if(p)toast(p.name+'님이 나갔습니다.');});
   });
   peer.on('error',e=>{if(e.type==='unavailable-id'){peer.destroy();p2pHost();return;}if(net.role!=='host')peer.destroy();toast('서버 오류: '+(e.type==='network'||e.type==='server-error'?'인터넷 연결을 확인해 주세요.':e.type));});
 }
@@ -3780,7 +3804,7 @@ function p2pJoin(code){
     const tm=setTimeout(()=>{if(net.role!=='guest'){toast('서버에 연결하지 못했습니다. 코드와, 서버를 연 사람의 앱이 켜져 있는지 확인하세요.');try{peer.destroy();}catch(e){}}},15000);
     conn.on('open',()=>{clearTimeout(tm);net.peer=peer;net.role='guest';net.host=conn;net.code=code;conn.send({type:'join',prof:prof()});});
     conn.on('data',d=>p2pOnData(conn,d));
-    conn.on('close',()=>{if(net.role==='guest'){toast('서버 연결이 끊겼습니다. 작품은 이 컴퓨터에 사본으로 남아 있습니다.');p2pReset();}});
+    conn.on('close',()=>{if(net.role==='guest'){toast('서버 연결이 끊겼습니다. 작품과 다 받은 영상은 이 컴퓨터에 남아 있습니다.');p2pReset();}});
   });
   peer.on('error',e=>{toast(e.type==='peer-unavailable'?'그 코드로 열린 서버가 없습니다.':'연결 오류: '+e.type);try{peer.destroy();}catch(x){}});
 }
@@ -3788,11 +3812,11 @@ async function p2pOnData(conn,d){
   if(!d||!d.type)return;
   if(d.type==='join'&&net.role==='host'){
     net.conns.push(conn);net.people[conn.peer]=d.prof;
-    await saveNow(true);conn.send({type:'hello',rec:recordOf(),people:net.people});p2pPeople();toast((d.prof&&d.prof.name||'누군가')+'님이 들어왔습니다.');
+    await saveNow(true);conn.send({type:'hello',rec:recordOf(),people:net.people,chat:chatLog});p2pPeople();toast((d.prof&&d.prof.name||'누군가')+'님이 들어왔습니다.');
   }else if(d.type==='hello'&&net.role==='guest'){
     const keep=net;net.people=d.people;
     await openProject(Object.assign({},d.rec,{collab:false}),true);net=keep;
-    renderCollabBar();p2pNeedMedia();toast('공동 작업에 참여했습니다. 영상 파일을 받는 중…');closeModal();
+    chatInit(d.chat);renderCollabBar();p2pNeedMedia();toast(Object.values(S).some(s=>s.offline)?'공동 작업에 참여했습니다. 영상 파일을 받는 중…':'공동 작업에 참여했습니다.');closeModal();
   }else if(d.type==='state'){
     if(net.role==='host')p2pSend(d,conn);
     if(d.sess===SESSION||!cur)return;
@@ -3800,12 +3824,15 @@ async function p2pOnData(conn,d){
     await applyRemote(d);
   }else if(d.type==='people'){net.people=d.people;renderCollabBar();}
   else if(d.type==='cur'){if(net.role==='host')p2pSend(d,conn);if(d.sess!==SESSION)gotCursor(d.sess,d.c);}
-  else if(d.type==='need'){const s=S[d.id];if(s&&s.file)p2pSendFile(s,conn);}
+  else if(d.type==='need'){const s=S[d.id];
+    if(s&&s.file){if(d.v>=2)p2pServe(conn,d.id);else p2pSendFile(s,conn);}
+    else if(net.role==='host'&&d.v>=2){const l=p2pWait.get(d.id)||[];if(!l.includes(conn))l.push(conn);p2pWait.set(d.id,l);p2pSend({type:'need',id:d.id,v:2},conn);}}   // 서버를 연 사람에게 없으면 다른 참여자에게서 구해 준다
+  else if(d.type==='chat'){if(net.role==='host')p2pSend(d,conn);chatAdd(d.m);}
+  else if(p2pFileMsg(conn,d)){}
   else if(d.type==='file'){
     if(net.role==='host')p2pSend(d,conn);
     let s=S[d.id];if(!s&&d.meta){s=S[d.id]=Object.assign({},d.meta);}if(!s||(s.file&&!s.offline))return;
-    const blob=new Blob([d.buf],{type:d.mime||''});attach(s,blob);try{await idbDo('readwrite',st=>st.put(blob,s.id));}catch(e){}
-    if(cur){renderPanels();renderTimeline();}toast(s.name+' 파일을 받았습니다.');
+    await p2pGot(d.id,new Blob([d.buf],{type:d.mime||''}),d.meta);
   }
 }
 function p2pDialog(){
@@ -3814,7 +3841,7 @@ function p2pDialog(){
     if(net.role==='host'){
       b.append(h('h3',null,'🖧 서버가 열렸습니다'),h('p','hint','함께할 사람에게 이 코드를 알려 주세요. 그 사람은 Velo 앱 첫 화면의 "서버 참여"에 코드를 넣으면 됩니다.'),h('div','code',net.code));
       const ppl=h('div','chips');for(const p of Object.values(net.people)){if(!p)continue;const s2=h('span','pchip',p.name);s2.style.borderColor=s2.style.color=p.color;ppl.append(s2);}b.append(ppl);
-      b.append(h('p','hint','이 앱이 켜져 있고 이 작품이 열려 있는 동안만 서버가 유지됩니다. 영상 파일은 서버를 연 컴퓨터에서 참여자에게 직접 전송됩니다.'));
+      b.append(h('p','hint','이 앱이 켜져 있고 이 작품이 열려 있는 동안만 서버가 유지됩니다. 영상 파일은 크기와 상관없이 참여자에게 직접 전송되고, 받은 영상은 서버를 닫아도 그 사람 컴퓨터에 남습니다. 위쪽 💬 채팅으로 대화할 수 있습니다.'));
       const a=h('div','acts'),x=h('button','danger','서버 닫기'),cp=h('button',null,'코드 복사'),ok=h('button','primary','확인');
       x.onclick=()=>{p2pReset();closeModal();toast('서버를 닫았습니다.');};cp.onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(net.code).then(()=>toast('코드를 복사했습니다.'),()=>{});};ok.onclick=closeModal;
       a.append(x,cp,ok);b.append(a);return;
@@ -3833,6 +3860,179 @@ function p2pDialog(){
   });
 }
 
+
+/* ================= 영상 저장고 =================
+   가져온 영상·소리·사진을 작품과 따로 보관한다. 작품이나 보관함에서 지워도, 컴퓨터에서 원본을 지워도 여기에는 복사본이 남는다.
+   st: 'idb'(브라우저 저장소에 파일이 있음) · 'opfs'(저장고 폴더에 복사본이 있음) · 'link'(원본 위치만 기억: 아직 복사본 없음) */
+const VAULT_AUTO=2*1024*1048576;let vault=null,vaultHide=new Set(),vaultQ='',vaultJob=Promise.resolve(),vaultLoading=null;
+const vaultLoad=()=>vault?Promise.resolve(vault):vaultLoading||(vaultLoading=(async()=>{let d=null;try{d=await idbDo('readonly',st=>st.get('vault:index'));}catch(e){}vaultHide=new Set(d&&d.hide||[]);return vault=d&&d.list||[];})());
+const vaultSave=()=>idbDo('readwrite',st=>st.put({list:vault,hide:[...vaultHide]},'vault:index')).catch(()=>{});
+const vaultDir=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('velo-vault',{create:true});
+const vaultFn=e=>e.id.replace(/[^\w-]/g,'_')+'.'+((/\.([a-z0-9]+)$/i.exec(e.fname||'')||[0,'bin'])[1]);
+async function vaultFile(e,ask){
+  try{if(e.st==='opfs')return await(await(await vaultDir()).getFileHandle(vaultFn(e))).getFile();}catch(x){}
+  try{const c=await idbDo('readonly',st=>st.get('vault:'+e.id));if(c)return c;}catch(x){}
+  let v=null;try{v=await idbDo('readonly',st=>st.get(e.id));}catch(x){}
+  if(v&&!IS_HANDLE(v))return v;
+  if(v){try{let q=await v.queryPermission({mode:'read'});if(q!=='granted'&&ask)q=await v.requestPermission({mode:'read'});if(q==='granted')return await v.getFile();}catch(x){}}
+  const s=S[e.id];return s&&s.file||null;
+}
+async function vaultCopy(e,onp,force){
+  const f=await vaultFile(e,true);if(!f)throw new Error('원본 파일을 찾을 수 없습니다');
+  try{const q=await navigator.storage.estimate();if(q.quota-q.usage<f.size*1.05+200*1048576)throw new Error('space');}catch(x){if(x.message==='space')throw new Error('저장 공간이 부족합니다');}
+  if(navigator.storage&&navigator.storage.getDirectory){
+    const dir=await vaultDir(),h2=await dir.getFileHandle(vaultFn(e),{create:true}),w=await h2.createWritable();
+    try{for(let o=0;o<f.size;o+=8*1048576){while(!force&&(playing||exporting))await new Promise(r=>setTimeout(r,500));   // 재생·내보내기 중에는 디스크를 양보한다
+        await w.write(await f.slice(o,o+8*1048576).arrayBuffer());if(onp)onp(Math.min(1,(o+8*1048576)/f.size));}
+      await w.close();}catch(x){try{await w.abort();}catch(y){}try{await dir.removeEntry(vaultFn(e));}catch(y){}throw x;}
+    if((await h2.getFile()).size!==f.size)throw new Error('복사가 끝까지 되지 않았습니다');
+    e.st='opfs';}
+  else{await idbDo('readwrite',st=>st.put(f,'vault:'+e.id));e.st='idb';}
+  await vaultSave();
+}
+async function vaultAdd(s){   // 가져온 파일을 저장고에 올린다
+  try{
+    await vaultLoad();if(!s||!s.file||!['video','audio','image'].includes(s.type))return;
+    const old=vault.find(x=>x.id===s.id||(x.fname===s.fname&&x.size===s.file.size&&x.st!=='link'));if(old)return;
+    let v=null;try{v=await idbDo('readonly',st=>st.get(s.id));}catch(e){}
+    const e={id:s.id,name:s.name,fname:s.fname||s.name,type:s.type,duration:s.duration,w:s.w,h:s.h,thumb:s.thumb||null,size:s.file.size,at:Date.now(),st:v&&!IS_HANDLE(v)?'idb':'link'};
+    vaultHide.delete(e.id);vault.unshift(e);await vaultSave();
+    if(!vaultAdd.p){vaultAdd.p=1;try{navigator.storage.persist&&navigator.storage.persist();}catch(x){}}
+    if(e.st==='link'&&e.size<=VAULT_AUTO)vaultJob=vaultJob.then(()=>vault.includes(e)?vaultCopy(e):0).catch(x=>{toast(`'${e.name}'을(를) 저장고에 복사하지 못했습니다: ${x.message}`);});
+  }catch(e){console.warn(e);}
+}
+async function vaultBackup(s){   // 원본을 못 찾을 때 저장고 복사본으로 되살린다
+  await vaultLoad();const e=vault.find(x=>x.id===s.id&&x.st!=='link')||vault.find(x=>x.fname===s.fname&&x.st!=='link'&&Math.abs((x.duration||0)-(s.duration||0))<.05);
+  return e?vaultFile(e,false):null;
+}
+async function vaultScan(){   // 저장고가 생기기 전에 가져온 파일도 찾아 올린다
+  await vaultLoad();let keys=[];try{keys=await idbDo('readonly',st=>st.getAllKeys());}catch(e){}
+  const meta={};for(const r of [...projects.mine,...projects.shared])for(const m of r.media||[])meta[m.id]=m;let n=0;
+  for(const k of keys){if(typeof k!=='string'||k.includes(':')||vaultHide.has(k)||vault.some(x=>x.id===k))continue;
+    let v=null;try{v=await idbDo('readonly',st=>st.get(k));}catch(e){}if(!v)continue;
+    const m=meta[k],hd=IS_HANDLE(v),fname=m&&m.fname||v.name||'';if(!fname||/ · (음성 \d|기본 \()/.test(fname))continue;
+    const type=m?m.type:/^video/.test(v.type)?'video':/^audio/.test(v.type)?'audio':/^image/.test(v.type)?'image':typeOf({name:fname,type:v.type||''});if(!['video','audio','image'].includes(type))continue;
+    vault.push({id:k,name:m&&m.name||fname.replace(/\.[^.]+$/,''),fname,type,duration:m&&m.duration||0,w:m&&m.w,h:m&&m.h,thumb:m&&m.thumb||null,size:hd?0:v.size,at:v.lastModified||0,st:hd?'link':'idb'});n++;}
+  if(n)await vaultSave();
+}
+async function vaultInsert(e){
+  const f=await vaultFile(e,true);if(!f){toast('파일을 찾을 수 없습니다. 원본이 지워졌고 복사본도 없습니다.');return;}
+  const s=S[e.id];
+  if(s){const b=BIN();if(b.del.includes(e.id)){pushHistory();b.del=b.del.filter(x=>x!==e.id);}if(s.offline||!s.file)attach(s,f);}
+  else{const file=f instanceof File&&f.name===e.fname?f:new File([f],e.fname,{type:f.type});
+    if(!e.duration||!e.thumb&&e.type==='video'){const p=await probe(file);if(p){URL.revokeObjectURL(p.url);Object.assign(e,{duration:p.duration,w:p.w,h:p.h,thumb:p.thumb||null,size:f.size});vaultSave();}}
+    const n=S[e.id]={id:e.id,name:e.name,fname:e.fname,type:e.type,duration:e.duration||(e.type==='image'?3600:1),w:e.w,h:e.h,thumb:e.thumb};attach(n,file);if(cur.collab)shareMedia(n);}
+  botTab='proj';if(!P.clips.some(c=>c.src===e.id)&&!P.clips.length)appendSource(e.id);
+  refresh(true);if(net.role)p2pSend({type:'have',id:e.id});toast(`'${e.name}'을(를) 이 작품에 넣었습니다.`);
+}
+async function vaultRemove(list){
+  for(const e of list){
+    try{await(await vaultDir()).removeEntry(vaultFn(e));}catch(x){}
+    try{await idbDo('readwrite',st=>st.delete('vault:'+e.id));}catch(x){}
+    const used=(cur&&S[e.id])||[...projects.mine,...projects.shared].some(r=>(r.media||[]).some(m=>m.id===e.id));
+    if(!used){try{await idbDo('readwrite',st=>st.delete(e.id));}catch(x){}}
+    vaultHide.add(e.id);vault=vault.filter(x=>x!==e);}
+  await vaultSave();
+}
+const fmtSize=n=>!n?'':n>=1073741824?(n/1073741824).toFixed(1)+'GB':n>=1048576?(n/1048576).toFixed(n<1e8?1:0)+'MB':Math.max(1,Math.round(n/1024))+'KB';
+async function vaultDialog(){
+  setPlaying(false);await vaultScan();
+  let url=null;const drop=()=>{if(url){URL.revokeObjectURL(url);url=null;}};let sel=new Set();
+  modal(b=>{
+    b.style.width='min(1000px,100%)';b.append(h('h3',null,'🎞 영상 저장고'),h('p','hint','가져온 영상·소리·사진이 모이는 곳입니다. 작품이나 보관함에서 지워도, 컴퓨터에서 원본을 지워도 "보관됨"인 파일은 여기에 남습니다. 2GB가 넘는 파일은 자동으로 복사하지 않으니 "복사해 두기"를 눌러 주세요.'));
+    const top=h('div','chips'),q=h('input');q.type='text';q.placeholder='이름으로 찾기';q.value=vaultQ;q.setAttribute('aria-label','저장고에서 찾기');q.style.flex='1';
+    const info=h('span','val num'),del=h('button','danger','고른 것 지우기');info.style.minWidth='auto';top.style.alignItems='center';top.append(q,info,del);b.append(top);
+    const pv=h('div');b.append(pv);const g=h('div','vgrid');b.append(g);
+    const head=()=>{const own=vault.filter(e=>e.st!=='link');info.textContent=`${vault.length}개 · 보관 ${fmtSize(own.reduce((a,e)=>a+(e.size||0),0))||'0MB'}`;del.hidden=!sel.size;del.textContent=`고른 ${sel.size}개 지우기`;};
+    const askDel=list=>{drop();modal(b2=>{b2.append(h('h3',null,`저장고에서 ${list.length}개 지우기`),h('p','hint','저장고의 복사본이 지워지며 되돌릴 수 없습니다. 지금 이 파일을 쓰는 작품은 그대로 두지만, 원본까지 지워졌다면 그 작품에서도 영상이 보이지 않게 될 수 있습니다.'));
+      const a=h('div','acts'),c=h('button',null,'취소'),k=h('button','primary','지우기');c.onclick=vaultDialog;k.onclick=async()=>{k.disabled=true;await vaultRemove(list);toast(`${list.length}개를 저장고에서 지웠습니다.`);vaultDialog();};a.append(c,k);b2.append(a);});};
+    del.onclick=()=>askDel(vault.filter(e=>sel.has(e.id)));
+    const fill=()=>{g.textContent='';head();const k=vaultQ.trim().toLowerCase(),L=vault.filter(e=>!k||e.name.toLowerCase().includes(k));
+      if(!L.length){g.append(h('p','hint',vault.length?'찾는 이름의 파일이 없습니다.':'아직 비어 있습니다. 작품에 영상을 가져오면 자동으로 여기에도 남습니다.'));return;}
+      for(const e of L){
+        const c=h('div','vitem'+(sel.has(e.id)?' on':'')),th=h('div','vth',e.type==='audio'?'♪':e.type==='image'?'사진':'▶');if(e.thumb)th.style.backgroundImage=`url(${e.thumb})`;
+        const ck=h('input');ck.type='checkbox';ck.checked=sel.has(e.id);ck.setAttribute('aria-label',e.name+' 고르기');ck.onchange=()=>{ck.checked?sel.add(e.id):sel.delete(e.id);c.classList.toggle('on',ck.checked);head();};
+        const nm=h('div','nm',e.name);nm.title=e.fname;
+        const mt=h('div','meta num',[e.type==='image'?'':e.duration?tcf(e.duration):'',fmtSize(e.size)].filter(Boolean).join(' · ')),bd=h('span','vst'+(e.st==='link'?' no':''),e.st==='link'?'원본만 연결됨':'✓ 보관됨');
+        const act=h('div','vact'),bt=(n,f,cl)=>{const x=h('button','mini'+(cl?' '+cl:''),n);x.onclick=()=>f(x);act.append(x);return x;};
+        if(cur)bt('＋ 넣기',async()=>{drop();closeModal();await vaultInsert(e);},'primary');
+        else bt('새 작품으로',async()=>{drop();closeModal();await createProject({name:e.name});await vaultInsert(e);fitZoom();},'primary');
+        if(e.type!=='image')bt('▶',async()=>{const f=await vaultFile(e,true);if(!f){toast('파일을 찾을 수 없습니다.');return;}drop();pv.textContent='';url=URL.createObjectURL(f);const v=h(e.type==='audio'?'audio':'video');v.controls=true;v.autoplay=true;v.src=url;v.style.width='100%';pv.append(v);b.scrollTop=0;}).title='여기서 바로 보기';
+        if(e.st==='link')bt('복사해 두기',async x=>{x.disabled=true;try{await vaultCopy(e,p=>{x.textContent='복사 중 '+Math.round(p*100)+'%';},true);toast(`'${e.name}'을(를) 저장고에 복사했습니다.`);}catch(er){toast('복사하지 못했습니다: '+er.message);}if(g.isConnected)fill();});
+        bt('⤓',async()=>{const f=await vaultFile(e,true);if(!f){toast('파일을 찾을 수 없습니다.');return;}await saveBlob(f,e.fname);}).title='내 컴퓨터에 파일로 저장';
+        bt('✕',()=>askDel([e]),'ghost').title='저장고에서 지우기';
+        th.prepend(ck);c.append(th,nm,mt,bd,act);g.append(c);}
+    };
+    q.oninput=()=>{vaultQ=q.value;fill();};fill();
+  });
+}
+
+/* ================= 공동 작업: 파일 전송 (크기 제한 없이 조각내어 보낸다) =================
+   need(요청) → fstart · fpart… · fend. 서버를 연 사람에게 파일이 없으면 가진 사람에게서 받아 전달한다. 받은 파일은 이 컴퓨터에 저장되어 서버가 닫혀도 남는다. */
+const p2pRx=new Map(),p2pWait=new Map();let p2pUiAt=0;
+function p2pRxUi(force){const n=performance.now();if(!force&&n-p2pUiAt<400)return;p2pUiAt=n;const el=$('netInfo');if(!el)return;
+  if(!p2pRx.size){el.textContent='';return;}let g=0,z=0;for(const r of p2pRx.values()){g+=r.got;z+=r.size;}el.textContent=`영상 받는 중 ${p2pRx.size}개 · ${Math.floor(g/Math.max(1,z)*100)}%`;}
+async function p2pDrain(conn){
+  const dc=conn.dataChannel;while(conn.open&&((dc&&dc.bufferedAmount>4*1048576)||conn.bufferSize>0))
+    await new Promise(r=>{let to;const f=()=>{clearTimeout(to);if(dc)dc.removeEventListener('bufferedamountlow',f);r();};if(dc)dc.addEventListener('bufferedamountlow',f);to=setTimeout(f,60);});
+}
+function p2pServe(conn,id){conn._q=(conn._q||Promise.resolve()).then(()=>p2pStream(conn,id)).catch(e=>console.warn(e));}
+async function p2pStream(conn,id){
+  const s=S[id];if(!s||!conn.open)return;let f=s.file;
+  try{if(f)await f.slice(0,16).arrayBuffer();}catch(e){f=null;}
+  if(!f)f=await vaultBackup(s).catch(()=>null);if(!f)return;
+  conn._stop=conn._stop||new Set();conn._stop.delete(id);
+  conn.send({type:'fstart',id,meta:Object.assign({},mediaMeta().find(m=>m.id===id)),mime:f.type,size:f.size});
+  const CH=256*1024;
+  for(let o=0;o<f.size;o+=CH){if(!conn.open||conn._stop.has(id))return;conn.send({type:'fpart',id,off:o,buf:await f.slice(o,o+CH).arrayBuffer()});await p2pDrain(conn);}
+  conn.send({type:'fend',id,size:f.size});
+}
+async function p2pGot(id,blob,meta){
+  let s=S[id];if(!s&&meta)s=S[id]=Object.assign({},meta);if(!s||(s.file&&!s.offline))return;
+  const file=new File([blob],s.fname||s.name||id,{type:blob.type});attach(s,file);
+  let kept=true;try{await idbDo('readwrite',st=>st.put(file,id));}catch(e){kept=false;}
+  if(kept)await vaultAdd(s);
+  if(cur){renderPanels();renderTimeline();draw();}
+  toast(kept?`'${s.name}' 영상을 받아 이 컴퓨터에 저장했습니다.`:`'${s.name}' 영상을 받았지만 저장 공간이 부족해 이번에만 쓸 수 있습니다.`);
+  for(const c of p2pWait.get(id)||[])if(c.open)p2pServe(c,id);p2pWait.delete(id);
+  p2pSend({type:'have',id});
+}
+function p2pFileMsg(conn,d){
+  if(d.type==='fstart'){const s=S[d.id],r=p2pRx.get(d.id);if((s&&s.file&&!s.offline)||(r&&r.conn!==conn)){conn.send({type:'fstop',id:d.id});return true;}
+    p2pRx.set(d.id,{conn,meta:d.meta,mime:d.mime||'',size:d.size,got:0,parts:[],small:[],sm:0});p2pRxUi(true);return true;}
+  if(d.type==='fpart'){const r=p2pRx.get(d.id);if(!r||r.conn!==conn)return true;const n=d.buf.byteLength;
+    if(d.off!==r.got){p2pRx.delete(d.id);net.asked.delete(d.id);conn.send({type:'fstop',id:d.id});p2pRxUi(true);setTimeout(p2pNeedMedia,500);return true;}
+    r.small.push(d.buf);r.sm+=n;r.got+=n;if(r.sm>8*1048576){r.parts.push(new Blob(r.small));r.small=[];r.sm=0;}p2pRxUi();return true;}
+  if(d.type==='fend'){const r=p2pRx.get(d.id);if(!r||r.conn!==conn)return true;p2pRx.delete(d.id);p2pRxUi(true);
+    if(r.got===r.size)p2pGot(d.id,new Blob([...r.parts,...r.small],{type:r.mime}),r.meta);else{net.asked.delete(d.id);p2pNeedMedia();}return true;}
+  if(d.type==='fstop'){(conn._stop=conn._stop||new Set()).add(d.id);return true;}
+  if(d.type==='have'){if(net.role==='host')p2pSend(d,conn);const s=S[d.id];if(s&&s.offline&&!p2pRx.has(d.id)){net.asked.delete(d.id);p2pNeedMedia();}return true;}
+  return false;
+}
+function p2pLost(conn){for(const[id,r]of p2pRx)if(!conn||r.conn===conn){p2pRx.delete(id);net.asked.delete(id);}for(const[id,l]of p2pWait)p2pWait.set(id,l.filter(c=>c!==conn));p2pRxUi(true);if(conn&&net.role==='host')p2pNeedMedia();}
+
+/* ================= 공동 작업: 채팅 ================= */
+let chatLog=[],chatOpen=false,chatNew=0;
+const chatKey=()=>'velo.chat.'+(cur?cur.id:'');
+function chatInit(more){const m=new Map();for(const x of [...lsGet(chatKey(),[]),...(more||[])])if(x&&x.id)m.set(x.id,x);chatLog=[...m.values()].sort((a,b)=>a.ts-b.ts).slice(-300);lsSet(chatKey(),chatLog);chatNew=0;chatPaint();}
+function chatAdd(m){
+  if(!m||!m.id||chatLog.some(x=>x.id===m.id))return;
+  m={id:String(m.id),sess:m.sess,name:String(m.name||'참여자').slice(0,30),color:/^#[0-9a-f]{3,8}$/i.test(m.color||'')?m.color:'#2fd5c5',text:String(m.text||'').slice(0,1000),ts:+m.ts||Date.now()};
+  chatLog.push(m);if(chatLog.length>300)chatLog.shift();lsSet(chatKey(),chatLog);
+  if(!chatOpen&&m.sess!==SESSION){chatNew++;toast(`💬 ${m.name}: ${m.text.slice(0,60)}`);}chatPaint();
+}
+function chatPaint(){
+  const on=!!net.role,b=$('bChat'),box=$('chatBox');b.hidden=!on;if(!on)chatOpen=false;box.hidden=!chatOpen;
+  b.textContent='💬 채팅'+(chatNew?` (${chatNew})`:'');b.classList.toggle('on',chatOpen||chatNew>0);if(!chatOpen)return;
+  const l=$('chatList');l.textContent='';if(!chatLog.length)l.append(h('p','hint','첫 메시지를 보내 보세요. 대화는 이 작품에 함께 남습니다.'));
+  for(const m of chatLog){const me=m.sess===SESSION,r=h('div','cmsg'+(me?' me':'')),w=h('div','cw');const n=h('b',null,m.name);n.style.color=m.color;w.append(n,h('span','num',new Date(m.ts).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})));r.append(w,h('div','ct',m.text));l.append(r);}
+  l.scrollTop=l.scrollHeight;
+}
+function chatToggle(v){chatOpen=v==null?!chatOpen:v;if(chatOpen)chatNew=0;chatPaint();if(chatOpen)$('chatIn').focus();}
+function chatSend(){const i=$('chatIn'),x=i.value.trim();if(!x||!net.role)return;i.value='';const p=myProfile(),m={id:rid('c'),sess:SESSION,name:p.name,color:p.color,text:x.slice(0,1000),ts:Date.now()};chatAdd(m);p2pSend({type:'chat',m});}
+$('bChat').onclick=()=>chatToggle();$('chatX').onclick=()=>chatToggle(false);$('chatGo').onclick=chatSend;
+$('chatIn').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'&&!e.isComposing){e.preventDefault();chatSend();}else if(e.key==='Escape')chatToggle(false);});
+$('bVault').onclick=()=>vaultDialog();
 
 /* ================= 공동 작업자 마우스 ================= */
 const rcur={};let curSent=0,lastCur=null;
@@ -4044,7 +4244,7 @@ function fbPeerStart(){
 function fbAskMedia(uid,peerId){
   if(!fb.peer||!fb.peer.open)return;const miss=Object.values(S).filter(s=>s.offline&&!fb.asked.has(uid+s.id));if(!miss.length)return;
   miss.forEach(s=>fb.asked.add(uid+s.id));
-  try{const conn=fb.peer.connect(peerId,{reliable:true});conn.on('open',()=>miss.forEach(s=>conn.send({type:'need',id:s.id})));conn.on('data',d=>p2pOnData(conn,d));}catch(e){}
+  try{const conn=fb.peer.connect(peerId,{reliable:true});conn.on('open',()=>miss.forEach(s=>conn.send({type:'need',id:s.id,v:2})));conn.on('data',d=>p2pOnData(conn,d));}catch(e){}
 }
 function fbStopPeer(){try{fb.peer&&fb.peer.destroy();}catch(e){}fb.peer=null;fb.asked=new Set();}
 function fbCollabDialog(){
@@ -4090,16 +4290,21 @@ function openExport(){
     if(!opts.length){b.append(h('p','hint','이 브라우저는 영상 내보내기를 지원하지 않습니다. 최신 Chrome이나 Edge에서 열어 주세요.'));
       const a=h('div','acts'),c=h('button',null,'닫기');c.onclick=closeModal;a.append(c);b.append(a);return;}
     const fs=sel2(opts,lsGet('velo.expKind',opts[0][0]));if(!opts.find(o=>o[0]===fs.value))fs.value=opts[0][0];
-    const rs=sel2([...$('res').options].map(o=>[o.value,o.textContent]),`${W}x${H}`);
-    if(rs.value!==`${W}x${H}`){const o=h('option',null,`${W}×${H}`);o.value=`${W}x${H}`;rs.prepend(o);rs.value=o.value;}
+    // 화질: 화면 비율은 그대로 두고 크기만 바꾼다
+    const qs=[];for(const[q,n]of [[2160,'4K'],[1440,'2K (1440p)'],[1080,'1080p'],[720,'720p']]){const k=Math.min(q/Math.min(W,H),q*16/9/Math.max(W,H)),a=Math.round(W*k/2)*2,b2=Math.round(H*k/2)*2;qs.push([`${a}x${b2}`,`${n} · ${a}×${b2}`]);}
+    if(!qs.some(x=>x[0]===`${W}x${H}`))qs.unshift([`${W}x${H}`,`작품 크기 그대로 · ${W}×${H}`]);
+    const rs=sel2(qs,`${W}x${H}`);
     const fr=sel2([[60,'60 (권장)'],[120,'120'],[30,'30'],[24,'24']],P.fps>=60?P.fps:60);if(![60,120,30,24].includes(+fr.value))fr.value=60;
-    const br=h('input');br.type='number';br.min=1;br.max=80;br.step=1;br.value=W*H>4e6?35:W*H>1e6?12:8;
-    const r1=row('해상도',rs),r2=row('프레임 속도',fr),r3=row('비트레이트(Mbps)',br),hint=h('p','hint');
+    const br=h('input');br.type='number';br.min=1;br.max=80;br.step=1;const brv=()=>{const[a,b2]=rs.value.split('x').map(Number),px=a*b2,f=+fr.value>=50?1.5:1;return Math.min(80,Math.round((px>6e6?40:px>3e6?20:px>1.5e6?10:6)*f));};br.value=brv();
+    const r1=row('화질',rs),r2=row('프레임 속도',fr),r3=row('비트레이트(Mbps)',br),hint=h('p','hint');
     b.append(row('형식',fs),r1,r2,r3,hint);
     const upd=()=>{const k=fs.value,au=k==='wav'||k==='m4a';r1.hidden=r2.hidden=r3.hidden=au;
       hint.textContent=`길이 ${tcf(total)}. `+(k==='fast'?'내보내기를 누르면 저장할 파일을 먼저 고르고, 만들어지는 대로 그 파일에 바로 씁니다. 재생하지 않고 프레임을 바로 계산하며, 다른 창을 봐도 계속 진행됩니다.'
         :au?'소리만 섞어서 파일로 만듭니다. 몇 분짜리도 몇 초면 끝납니다.':'처음부터 끝까지 한 번 재생하며 녹화하므로 영상 길이만큼 시간이 걸립니다. 끝날 때까지 이 창을 화면에 띄워 두세요.');};
-    fs.onchange=upd;upd();
+    const up4=h('p','hint');b.append(up4);
+    const qh=()=>{const[a,b2]=rs.value.split('x').map(Number),m=Math.max(0,...P.clips.filter(c=>c.kind==='video'&&S[c.src]&&S[c.src].w).map(c=>S[c.src].w*S[c.src].h));
+      up4.hidden=r1.hidden||!m||a*b2<=m*1.2;up4.textContent='원본 영상보다 큰 화질입니다. 자막과 도형은 더 또렷해지지만, 영상 자체는 크게 늘린 것이라 없던 세밀함이 생기지는 않습니다.';};
+    rs.onchange=fr.onchange=()=>{br.value=brv();qh();};fs.onchange=()=>{upd();qh();};upd();qh();
     const a=h('div','acts'),c=h('button',null,'취소'),go=h('button','primary','내보내기');
     c.onclick=closeModal;go.onclick=async()=>{const k=fs.value;lsSet('velo.expKind',k);
       const bps=clamp(parseFloat(br.value)||8,1,80)*1e6;
@@ -4111,7 +4316,7 @@ function openExport(){
         fastExport(k,bps,caps,sink);return;}
       let sink=null;
       if(k==='fast'){go.disabled=true;sink=await pickSink(nm,'mp4','video/mp4');if(!sink){go.disabled=false;return;}}
-      const[w,hh]=rs.value.split('x').map(Number);W=w;H=hh;expQ=true;applySize();P.fps=+fr.value;
+      const[w,hh]=rs.value.split('x').map(Number);expPrev=[W,H,P.fps];W=w;H=hh;expQ=true;applySize();P.fps=+fr.value;   // 내보내는 동안만 바꾸고 끝나면 작품 크기로 되돌린다
       if(k==='fast'){const caps=await fastCaps(W,H,P.fps,bps);
         if(caps.video){
           // 그래픽 카드 인코더는 파일에 바로 쓰는 도중 실패하면 되돌릴 수 없으므로, 짧게 한 번 돌려 보고 정한다
@@ -4139,9 +4344,9 @@ async function startExport(f,bps){
     const vs=cv.captureStream(P.fps),tracks=[...vs.getVideoTracks()];
     if(streamDest)tracks.push(...streamDest.stream.getAudioTracks());
     rec=new MediaRecorder(new MediaStream(tracks),{mimeType:f.mime,videoBitsPerSecond:bps,audioBitsPerSecond:192000});
-  }catch(e){exporting=false;clearInterval(progTimer);closeModal();toast('녹화를 시작하지 못했습니다. 다른 형식을 골라 보세요.');return;}
+  }catch(e){exporting=false;expQ=false;applySize();clearInterval(progTimer);closeModal();toast('녹화를 시작하지 못했습니다. 다른 형식을 골라 보세요.');return;}
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
-  rec.onstop=()=>{clearInterval(progTimer);exporting=false;expQ=false;applySize();rec.stream.getVideoTracks().forEach(x=>x.stop());
+  rec.onstop=()=>{clearInterval(progTimer);expMime=Object.assign({},f,{dim:W+'×'+H});exporting=false;expQ=false;applySize();rec.stream.getVideoTracks().forEach(x=>x.stop());
     if(expCancel){closeModal();return;}
     expBlob=new Blob(chunks,{type:f.mime.split(';')[0]});if(expUrl)URL.revokeObjectURL(expUrl);expUrl=URL.createObjectURL(expBlob);showResult();};
   rec.start(1000);setPlaying(true);
@@ -4157,7 +4362,7 @@ function showResult(){
     const name=h('input');name.type='text';name.value=cur?cur.name:'내 영상';
     if(expMime.saved)b.append(h('p','hint','고른 파일에 바로 저장했습니다: '+expMime.saved));
     else b.append(row('파일 이름',name,h('span','val','.'+expMime.ext)));
-    b.append(h('p','hint num',`${(sz/1048576).toFixed(1)} MB · ${au?'소리만':W+'×'+H} · ${tcf(total)}`+(expMime.fast?` · 만드는 데 ${expMime.took<90?expMime.took.toFixed(1)+'초':Math.round(expMime.took/60)+'분'} (실시간의 ${(total/Math.max(.1,expMime.took)).toFixed(1)}배 속도)`:'')));
+    b.append(h('p','hint num',`${(sz/1048576).toFixed(1)} MB · ${au?'소리만':expMime.dim||W+'×'+H} · ${tcf(total)}`+(expMime.fast?` · 만드는 데 ${expMime.took<90?expMime.took.toFixed(1)+'초':Math.round(expMime.took/60)+'분'} (실시간의 ${(total/Math.max(.1,expMime.took)).toFixed(1)}배 속도)`:'')));
     if(expMime.diag&&expMime.diag.enc){const d=expMime.diag;b.append(h('p','hint',`인코더: ${d.enc} · 영상 읽기: `+[d.wc?'직접 디코딩':'',d.mb?'Mediabunny':'',d.el?'느린 방식(프레임마다 찾기)':''].filter(Boolean).join(', ')));}
     if(expMime.silent)b.append(h('p','hint','소리를 읽지 못한 클립이 있어 그 부분은 소리 없이 만들어졌습니다. 형식에서 "실시간 녹화"를 고르면 들어갑니다.'));
     const a=h('div','acts'),c=h('button',expMime.saved?'primary':null,'닫기');c.onclick=()=>{if(v)v.pause();closeModal();};a.append(c);
@@ -4450,7 +4655,9 @@ async function encProbe(cfg){
 async function fastCaps(w,hh,fps,bps){
   const o={video:null,hw:null,sw:null,aac:false,opus:false};
   if(typeof VideoEncoder!=='undefined'&&typeof VideoFrame!=='undefined'&&window.Mp4Muxer){
-    for(const[codec,mux,extra]of [['avc1.640033','avc',{avc:{format:'avc'}}],['avc1.64002a','avc',{avc:{format:'avc'}}],['avc1.4d0033','avc',{avc:{format:'avc'}}],['avc1.42003e','avc',{avc:{format:'avc'}}],['avc1.42001f','avc',{avc:{format:'avc'}}],['vp09.00.40.08','vp9',{}]]){
+    // 4K 60fps는 H.264 5.2 등급이 필요하다(5.1은 4K 30fps까지)
+    const big=w*hh*fps>2.55e8,A={avc:{format:'avc'}};
+    for(const[codec,mux,extra]of [...(big?[['avc1.640034','avc',A],['avc1.64003c','avc',A]]:[]),['avc1.640033','avc',{avc:{format:'avc'}}],['avc1.64002a','avc',{avc:{format:'avc'}}],['avc1.4d0033','avc',{avc:{format:'avc'}}],['avc1.42003e','avc',{avc:{format:'avc'}}],['avc1.42001f','avc',{avc:{format:'avc'}}],['hvc1.1.6.L153.B0','hevc',{hevc:{format:'hevc'}}],[big?'vp09.00.52.08':w*hh>3e6?'vp09.00.51.08':'vp09.00.40.08','vp9',{}]]){
       const cfg=Object.assign({codec,width:w&~1,height:hh&~1,bitrate:bps,framerate:fps,latencyMode:'quality'},extra);
       // 그래픽 카드 인코더가 있으면 그것부터 쓴다(가장 빠름). 없거나 실패하면 CPU 인코더.
       try{const hw=Object.assign({},cfg,{hardwareAcceleration:'prefer-hardware'});const s=await VideoEncoder.isConfigSupported(hw);if(s&&s.supported&&!o.hw)o.hw={cfg:hw,mux,hw:true};}catch(e){}
@@ -4463,7 +4670,7 @@ async function fastCaps(w,hh,fps,bps){
 }
 /* kind: 'mp4'(영상+소리) | 'm4a' | 'wav' */
 async function fastExport(kind,bps,caps,sink){
-  sink=sink||{mem:true};const diag={enc:'',wc:0,mb:0,el:0};
+  sink=sink||{mem:true};const dim=[W,H,P.fps,expPrev];const diag={enc:'',wc:0,mb:0,el:0};
   const SR=actx&&(actx.sampleRate===44100||actx.sampleRate===48000)?actx.sampleRate:48000,fps=P.fps,t0=t,began=performance.now();let stage='소리 섞는 중',prog=0,spd=0;
   wake();setPlaying(false);exporting=true;fastExp=true;expCancel=false;for(const[,m]of els){try{m.el.pause();}catch(e){}}
   const alive=()=>!expCancel;
@@ -4552,11 +4759,11 @@ async function fastExport(kind,bps,caps,sink){
     if(!sink.mem){stage='파일 마무리 중';saved=await sink.done();}
     const took=(performance.now()-began)/1000;
     cleanup();
-    expMime={ext,fast:true,took,silent,diag,saved:sink.mem?null:sink.label,size:sink.mem?blob.size:outSize};
+    expMime={ext,fast:true,took,silent,diag,dim:dim[0]+'×'+dim[1],saved:sink.mem?null:sink.label,size:sink.mem?blob.size:outSize};
     if(expUrl)URL.revokeObjectURL(expUrl);expUrl=null;expBlob=sink.mem?blob:saved;if(expBlob)expUrl=URL.createObjectURL(expBlob);showResult();
   }catch(e){
     cleanup();closeModal();console.error(e);
-    if(kind==='mp4'&&caps.video&&caps.video.hw&&caps.sw&&!expCancel&&sink.mem){caps.video=caps.sw;caps.hw=null;toast('그래픽 카드 인코더가 실패해 CPU 인코더로 다시 만듭니다.');expQ=true;applySize();return fastExport(kind,bps,caps,sink);}
+    if(kind==='mp4'&&caps.video&&caps.video.hw&&caps.sw&&!expCancel&&sink.mem){caps.video=caps.sw;caps.hw=null;toast('그래픽 카드 인코더가 실패해 CPU 인코더로 다시 만듭니다.');[W,H,P.fps,expPrev]=dim;expQ=true;applySize();return fastExport(kind,bps,caps,sink);}
     if(!sink.mem)await sink.abort();
     toast('빠른 내보내기에 실패했습니다 ('+String(e&&e.message||e).slice(0,80)+'). 형식에서 "실시간 녹화"를 골라 다시 해 보세요.');
   }
@@ -4940,7 +5147,8 @@ function setZoom(v,ax){const sc=$('tlScroll'),old=pps,ph=t*old-sc.scrollLeft;
 function fitZoom(){const sc=$('tlScroll');pps=clamp((sc.clientWidth-30)/Math.max(total,4),ZMIN,ZMAX);$('zoom').value=z2v(pps);renderTimeline();sc.scrollLeft=0;}
 function fitCanvas(){const st=$('stage'),aw=st.clientWidth-8,ah=st.clientHeight-8;if(aw<=0||ah<=0)return;const k=Math.min(aw/W,ah/H);cv.style.width=Math.floor(W*k)+'px';cv.style.height=Math.floor(H*k)+'px';
   if(!exporting&&Math.abs(wantQ()-Q)>=.25){Q=wantQ();cv.width=oc.width=oc2.width=Math.round(W*Q);cv.height=oc.height=oc2.height=Math.round(H*Q);}}
-function applySize(){Q=wantQ();cv.width=oc.width=oc2.width=Math.round(W*Q);cv.height=oc.height=oc2.height=Math.round(H*Q);P.w=W;P.h=H;fitCanvas();const o=`${W}x${H}`;
+let expPrev=null;
+function applySize(){if(expPrev&&!expQ&&!exporting){[W,H,P.fps]=expPrev;expPrev=null;}Q=wantQ();cv.width=oc.width=oc2.width=Math.round(W*Q);cv.height=oc.height=oc2.height=Math.round(H*Q);P.w=W;P.h=H;fitCanvas();const o=`${W}x${H}`;
   if(![...$('res').options].some(x=>x.value===o)){const op=h('option',null,`${W}×${H}`);op.value=o;$('res').append(op);}$('res').value=o;}
 $('zoom').oninput=e=>setZoom(v2z(+e.target.value));$('zoom').value=z2v(pps);$('fit').onclick=fitZoom;
 $('play').onclick=()=>setPlaying(!playing);
@@ -5023,6 +5231,14 @@ if(IS_APP){
 }
 /* ================= 앱 내 패치 노트 ================= */
 const PATCH_NOTES=[
+  ['1.13.0','2026-12-27','4K 내보내기 · 영상 저장고 · 공동 작업 영상 보관과 채팅',[
+    '4K 내보내기: 내보내기 창에서 화질(4K · 2K · 1080p · 720p)을 고르면 화면 비율은 그대로 두고 크기만 바꿔 만듦. 4K 60fps를 지원하는 코덱 등급 추가, 화질에 맞춰 비트레이트 자동 조절, 끝나면 작품 크기는 원래대로 유지. 새 작품과 화면 크기 목록에도 4K·2K·쇼츠 4K 추가',
+    '영상 저장고: 가져온 영상·소리·사진이 자동으로 모이는 곳. 작품이나 보관함에서 지워도, 작품을 통째로 지워도, 컴퓨터에서 원본을 지워도 복사본이 남아 다시 꺼내 쓸 수 있음 (2GB까지 자동 복사, 더 큰 파일은 "복사해 두기"를 눌러 보관)',
+    '원본 파일이 지워지거나 옮겨져도 저장고에 복사본이 있으면 작품이 그대로 열림',
+    '공동 작업에서 영상이 남음: 300MB 제한을 없애 큰 영상도 조각내어 전송하고, 받은 영상은 참여자 컴퓨터에 저장되어 서버를 닫거나 앱을 껐다 켜도 남음. 참여자가 넣은 영상도 모두에게 전달되고 받는 중 진행률을 표시',
+    '공동 작업 채팅: 위쪽 💬 채팅 버튼. 나중에 들어온 사람도 앞의 대화를 볼 수 있고, 대화는 작품별로 남음',
+    '일부 브라우저에서 가져오기 버튼을 누르면 멈추던 문제 수정'
+  ]],
   ['1.12.2','2026-12-27','앱 화면이 일부만 나오던 문제 수정',[
     '앱을 켜면 오류가 나고 화면이 일부만 나오던 문제 수정: 앱은 켤 때 최신 스크립트만 받고 화면 틀은 설치된 옛것을 써서, 새로 추가된 버튼을 찾지 못해 멈췄음. 이제 스크립트가 자기 버전의 화면 틀과 스타일을 함께 가져와 맞춤 (다시 설치하지 않아도 됨)',
     '안전장치 추가: 바로 받은 새 버전이 켜지다 멈추면, 설치되어 있던 버전으로 자동으로 다시 켜짐'
