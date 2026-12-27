@@ -1,8 +1,8 @@
 {
   "applicationId": "kr.cutroom.app",
-  "version": "1.12.1",
+  "version": "1.12.2",
   "resourcesURL": "https://yoonslog.github.io/cutroom/update/resources.neu",
   "data": {
-    "notes": "미리보기 크게 보기 · 작품 여러 개 선택 · 점검"
+    "notes": "앱 화면이 일부만 나오던 문제 수정"
   }
 }

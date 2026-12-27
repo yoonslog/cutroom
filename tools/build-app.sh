@@ -18,7 +18,12 @@ loader='''<script>
   function exec(t){var s=document.createElement('script');s.textContent=t;document.body.appendChild(s);}
   function run(live){
     var t=document.getElementById('velo-main').textContent;
-    if(live&&live.length>50000&&newer(live,t))t=live;
+    var bad=null;try{bad=sessionStorage.getItem('velo.badlive');}catch(e){}
+    if(live&&live.length>50000&&newer(live,t)&&bad!==ver(live).join('.')){
+      window.VELO_OK=0;exec(live);
+      if(!window.VELO_OK){var again=false;try{sessionStorage.setItem('velo.badlive',ver(live).join('.'));again=sessionStorage.getItem('velo.badlive')===ver(live).join('.');}catch(e){}if(again)location.reload();}
+      return;
+    }
     exec(t);
   }
   try{
@@ -50,7 +55,16 @@ src=src.replace(a,'<script src="js/neutralino.js"></script>\n<script src="js/pee
 j=src.index('<script>\n',src.index(loader)+len(loader))
 src=src[:j]+'<script type="text/plain" id="velo-main">\n'+src[j+len('<script>\n'):]
 open(sys.argv[1],'w',encoding='utf-8').write(src)
-k=src.index('</script>',j);open('app/velo-main.js','w',encoding='utf-8').write(src[j+len('<script type="text/plain" id="velo-main">\n'):k])
+k=src.index('</script>',j);main=src[j+len('<script type="text/plain" id="velo-main">\n'):k]
+# 설치된 앱은 화면 틀(HTML·CSS)이 옛 버전일 수 있다. 바로 받는 스크립트가 자기 버전의 틀을 함께 들고 가서 먼저 갈아 끼운다.
+import json
+css=src[src.index('<style>')+7:src.index('</style>')]
+body=src[src.index('<body>')+6:src.index('<script src="js/neutralino.js">')]
+assert '<script' not in body and 'VELO_VERSION=' not in body+css
+pro='"use strict";\n(function(css,body){var st=document.querySelector("head style")||document.head.appendChild(document.createElement("style"));st.textContent=css;'\
+ 'Array.prototype.slice.call(document.body.children).forEach(function(e){if(e.tagName!=="SCRIPT")e.remove();});'\
+ 'document.body.insertAdjacentHTML("afterbegin",body);})('+json.dumps(css,ensure_ascii=False)+','+json.dumps(body,ensure_ascii=False)+');\n'
+open('app/velo-main.js','w',encoding='utf-8').write(pro+main+'\nwindow.VELO_OK=1;\n')
 PY
 cp app/favicon.png app/logo.png $W/ex/resources/; cp app/logo.png $W/ex/resources/icons/appIcon.png
 cp fb-config.js $W/ex/resources/fb-config.js 2>/dev/null || true
